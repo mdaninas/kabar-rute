@@ -1,16 +1,18 @@
 """Mengambil kabar dari database dan menyusunnya menjadi kalimat untuk penumpang."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from itertools import groupby
 from urllib.parse import urlsplit
 
 from app.text import route_order, say_date, say_list, say_rupiah
 
+GONE, ADDED = "stop_removed_from_route", "stop_added_to_route"
+
 
 @dataclass
 class News:
-    """Satu kabar di satu halte, siap ditampilkan."""
+    """Satu kabar, siap ditampilkan."""
 
     headline: str
     reason: str | None
@@ -19,6 +21,7 @@ class News:
     replacement: str | None
     replacement_stops_here: bool
     source_url: str
+    stops: list = field(default_factory=list)  # halte yang kena, hanya di riwayat semua halte
 
     @property
     def source_name(self) -> str:
@@ -27,11 +30,12 @@ class News:
 
 def summaries(conn, state, place_ids: list[str]) -> list[dict]:
     """Nama, rute, dan kabar tiap halte, untuk daftar halte."""
-    place_ids = [place_id for place_id in place_ids if place_id in state.names]
+    names = state.places.names
+    place_ids = [place_id for place_id in place_ids if place_id in names]
     routes = routes_at(conn, state, place_ids)
-    news = news_at(conn, state, routes)
+    news = news_at(conn, routes)
     return [
-        {"place_id": place_id, "name": state.names[place_id],
+        {"place_id": place_id, "name": names[place_id],
          "routes": routes[place_id], "news": news[place_id]}
         for place_id in place_ids
     ]
@@ -49,61 +53,71 @@ def routes_at(conn, state, place_ids: list[str]) -> dict[str, list]:
     return {place_id: [row for row in rows if row.place_id == place_id] for place_id in place_ids}
 
 
-def news_at(conn, state, routes: dict[str, list]) -> dict[str, list[News]]:
+def news_at(conn, routes: dict[str, list]) -> dict[str, list[News]]:
     """Kabar di tiap halte. Yang hilang lebih dulu, lalu yang paling baru."""
-    rows = news_rows(conn, state, list(routes))
-    return {
-        place_id: [
-            to_news(list(group), {route.route_id for route in routes[place_id]})
-            for _, group in groupby(
-                (row for row in rows if row.place_id == place_id),
-                key=lambda row: (row.event_id, row.kind),
-            )
-        ]
-        for place_id in routes
-    }
+    rows = news_rows(conn, list(routes))
+    result = {}
+    for place_id in routes:
+        here = {route.route_id for route in routes[place_id]}
+        # Tarif rute yang sudah tidak lewat sini tidak perlu disebut
+        rows_here = [row for row in rows if row.place_id == place_id
+                     and (row.kind != "fare_changed" or row.route_id in here)]
+        result[place_id] = [to_news(list(group), here) for _, group in
+                            groupby(rows_here, key=lambda row: (row.event_id, row.kind))]
+    return result
 
 
-def news_rows(conn, state, place_ids: list[str]) -> list:
-    """Perubahan yang ada buktinya di halte-halte ini, satu baris untuk tiap rute."""
+def news_rows(conn, place_ids: list[str] | None = None, history: bool = False) -> list:
+    """Perubahan yang ada buktinya, satu baris untuk tiap rute di tiap halte.
+
+    Biasanya hanya yang masih berlaku. Untuk riwayat, yang sudah berubah lagi juga diambil.
+    """
     rows = conn.execute(
         """SELECT n.*, r.color, r.text_color,
                   EXISTS (SELECT FROM changes c
-                          WHERE c.event_id = n.event_id AND c.kind = 'route_added') AS is_new_route
+                          WHERE c.kind = 'route_added' AND c.event_id = n.event_id
+                            AND c.route_id = n.route_id AND c.to_version = n.to_version
+                         ) AS is_new_route
            FROM place_news n
            LEFT JOIN routes r ON r.route_id = n.route_id
             AND r.version_id = CASE n.kind WHEN 'stop_removed_from_route'
                                            THEN n.from_version ELSE n.to_version END
-           WHERE n.from_version = %s AND n.to_version = %s AND n.place_id = ANY(%s)""",
-        [state.old.version_id, state.new.version_id, place_ids],
+           WHERE (%(history)s OR n.is_latest)
+             AND (%(places)s::text[] IS NULL OR n.place_id = ANY(%(places)s))""",
+        {"history": history, "places": place_ids},
     ).fetchall()
     rows.sort(key=lambda row: (
         not is_gone(row),
         -(row.effective_date or date.min).toordinal(),
         row.event_id,
         route_order(row.route_id or ""),
+        row.place_id,
     ))
     return rows
 
 
-def to_news(rows: list, routes_here: set[str]) -> News:
+def to_news(rows: list, routes_here: set[str], history: bool = False) -> News:
+    """Susun kalimatnya. Di riwayat, tanggalnya sudah ditulis di garis waktu."""
     first = rows[0]
     codes = say_list([row.route_id for row in rows if row.route_id])
-    title = first.title
-    if first.effective_date:
-        title += f" sejak {say_date(first.effective_date)}"
+    here = first.route_id in routes_here
+    reason = first.title
+    if first.effective_date and not history:
+        reason += f" sejak {say_date(first.effective_date)}"
 
-    if first.verdict == "seasonal" or first.is_new_route:
+    if (first.is_new_route and here) or (first.verdict == "seasonal" and not history):
         # Judul buktinya sudah lengkap, misalnya "Rute 10C hanya jalan saat musim liburan"
-        headline, reason = title, None
-    elif is_gone(first):
-        headline, reason = f"{codes} tidak lewat sini lagi", title
-    elif first.kind == "stop_added_to_route":
-        headline, reason = f"{codes} sekarang lewat sini", title
+        headline, reason = reason, None
+    elif first.kind == GONE and first.verdict == "seasonal":
+        headline = f"{codes} berhenti jalan sementara"
+    elif first.kind == GONE:
+        headline = f"{codes} sempat tidak lewat sini" if here else f"{codes} tidak lewat sini lagi"
+    elif first.kind == ADDED:
+        headline = f"{codes} mulai lewat sini" if here else f"{codes} sempat lewat sini"
     elif first.kind == "stop_renamed":
-        headline, reason = f"Dulu bernama {first.before}", title
+        headline = f"Dulu bernama {first.before}"
     else:
-        headline, reason = f"Tarif {codes} jadi {say_rupiah(first.after)}", title
+        headline = f"Tarif {codes} jadi {say_rupiah(first.after)}"
 
     return News(
         headline=headline,
@@ -121,4 +135,4 @@ def to_news(rows: list, routes_here: set[str]) -> News:
 
 def is_gone(row) -> bool:
     """Rute musiman tidak dihitung hilang walaupun sedang tidak ada di data."""
-    return row.kind == "stop_removed_from_route" and row.verdict == "real"
+    return row.kind == GONE and row.verdict == "real"

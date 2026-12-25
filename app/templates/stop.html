@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "news.html" import news_band, no_news %}
+{% from "news.html" import timeline %}
 {% from "roundel.html" import roundel %}
 {% block title %}{{ name }}{% endblock %}
 
@@ -8,11 +8,18 @@
   <h1 class="inner stop-name">{{ name }}</h1>
 </div>
 
-{% for item in news %}
-{{ news_band(item) }}
-{% else %}
-{{ no_news("Belum ada kabar di halte ini") }}
-{% endfor %}
+<section class="band band-news">
+  <div class="inner">
+    {% if history %}
+    <h2>Riwayat perubahan</h2>
+    {{ timeline(history, old_date) }}
+    {% else %}
+    <h2>Belum ada kabar di halte ini</h2>
+    <p>Dicek dari data {{ old_date }} sampai {{ new_date }}.</p>
+    {% endif %}
+    <p class="more"><a href="/riwayat">Lihat riwayat semua halte</a></p>
+  </div>
+</section>
 
 <section class="band">
   <div class="inner">

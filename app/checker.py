@@ -9,10 +9,12 @@ from dataclasses import dataclass, field
 from datetime import date
 from difflib import SequenceMatcher
 
-from app.evidence import KINDS, link_evidence
+from app.evidence import KINDS, explained_by, link_evidence, matching_changes
 from app.news import summaries
 from app.reader import Note
-from app.text import MONTHS, normalize, say_date, say_list, say_rupiah
+from app.text import MONTHS, normalize, say_between, say_date, say_list, say_rupiah
+
+MAX_GAP = 60  # hari. Data rutenya kadang diperbarui sebelum atau sesudah perubahannya berlaku.
 
 # Kode rute, tanggal, dan harga, seperti "JAK.06", "1N", atau "Rp15 ribu"
 CODES = re.compile(r"(?:Rp\s?|[A-Za-z]{1,4}[.\-]?)?\d(?:[\w.]*\w)?(?:\s+ribu\b)?")
@@ -47,46 +49,48 @@ def check_note(conn, state, article: str, url: str, note: Note, evidence: list[d
     result.check(len(quote.split()) >= 4 and quote in written,
                  "Kutipannya ada di berita.", "Kutipannya tidak ada di berita.")
 
+    row = {
+        "jenis_objek": note.jenis_objek,
+        "tentang": note.tentang,
+        "hanya_halte": "",
+        "judul": note.judul.strip().rstrip("."),
+        "verdict": "seasonal" if note.musiman else "real",
+        "berlaku_sejak": check_date(state, result, article),
+        "pengganti": (note.pengganti or "").strip().rstrip("."),
+        "sumber_url": url,
+    }
     if note.jenis_objek == "rute":
-        object_id, only = check_route(conn, state, result, article)
+        changes = check_route(conn, result, article, row)
     else:
-        object_id, only = check_place(conn, state, result), []
+        changes = check_place(conn, result, row)
+    if changes:
+        # Berita bulan Oktober tidak menjelaskan perubahan yang sudah ada di data bulan Mei
+        when = say_between(changes[0].seen_after, changes[0].seen_by)
+        result.check(changes[0].gap <= MAX_GAP, f"Di data, perubahannya terjadi {when}.",
+                     f"Di data, perubahannya terjadi {when}. Itu terlalu jauh dari tanggal di berita.")
 
-    check_date(state, result, article)
-    check_replacement(conn, state, result, article)
+    row["rute_pengganti"] = check_replacement(conn, state, result, article)
     # Semua angka dan kode rute yang akan dibaca penumpang harus berasal dari beritanya
     invented = [code for code in CODES.findall(f"{note.judul} {note.pengganti or ''}")
                 if not is_written(code, article)]
     if invented:
         result.check(False, "", f"{say_list(invented)} di judul atau pengganti tidak ada di berita.")
 
-    if object_id and result.passed:
-        result.row = {
-            "jenis_objek": note.jenis_objek,
-            "objek_id": object_id,
-            "tentang": note.tentang,
-            "hanya_halte": " ".join(only),
-            "judul": note.judul.strip().rstrip("."),
-            "verdict": "seasonal" if note.musiman else "real",
-            "berlaku_sejak": note.berlaku_sejak or "",
-            "pengganti": (note.pengganti or "").strip().rstrip("."),
-            "rute_pengganti": " ".join(find_route(conn, state, c) for c in note.rute_pengganti),
-            "sumber_url": url,
-        }
-        result.known = any(covers(row, result.row) for row in evidence)
-        result.stops = preview(conn, state, evidence, result.row)
+    if changes and result.passed:
+        result.row = row | {"versi_data": changes[0].seen_by.isoformat()}
+        result.known, result.stops = preview(conn, state, evidence, result.row)
     return result
 
 
-def check_route(conn, state, result: Result, article: str) -> tuple[str | None, list[str]]:
-    """Kode rute yang cocok di data, dan halte yang disebut di berita kalau tidak seluruh rute."""
+def check_route(conn, result: Result, article: str, row: dict[str, str]) -> list:
+    """Perubahan yang dijelaskan catatan ini. Kode rute dan haltenya dicatat di row."""
     note = result.note
-    route_id = find_route(conn, state, note.objek)
+    row["objek_id"] = route_id = find_route(conn, note.objek)
     result.check(route_id, f"Rute {route_id} ada di data.", f"Rute {note.objek} tidak ada di data.")
     if not route_id:
-        return None, []
+        return []
 
-    changes = find_changes(conn, state, "route_id", route_id, note.tentang)
+    changes = explained_by(conn, row)
     result.check(changes, f"Di data, {note.tentang} rute {route_id} memang berubah.",
                  f"Di data, {note.tentang} rute {route_id} tidak berubah.")
     if note.tentang == "tarif" and changes:
@@ -95,11 +99,11 @@ def check_route(conn, state, result: Result, article: str) -> tuple[str | None, 
                      f"Tarif barunya di data, {price}, tidak tertulis di berita.")
     kinds = {change.kind for change in changes}
     if note.tentang != "jalur" or not changes or kinds & {"route_removed", "route_added"}:
-        return route_id, []
+        return changes
 
     # Rutenya masih ada dan hanya sebagian haltenya berubah, jadi beritanya harus menyebut yang mana.
     # Tanpa ini, satu berita bisa dianggap membuktikan perubahan lain yang tidak ada hubungannya.
-    changed = {change.place_id: state.names[change.place_id] for change in changes}
+    changed = {change.place_id: change.place_name for change in matching_changes(conn, row)}
     only, missing = set(), []
     for name in note.halte_disebut:
         found = [place_id for place_id, known in changed.items() if same_stop(name, known)]
@@ -114,39 +118,44 @@ def check_route(conn, state, result: Result, article: str) -> tuple[str | None, 
         result.check(few, f"Tidak dipakai karena tidak berubah di data: {say_list(missing)}.",
                      "Sebagian besar halte yang dicatat AI tidak berubah di data. "
                      "Mungkin AI mencatat semua halte di rute ini.")
-    return route_id, sorted(only)
+    row["hanya_halte"] = " ".join(sorted(only))
+    return explained_by(conn, row) if only else []
 
 
-def check_place(conn, state, result: Result) -> str | None:
+def check_place(conn, result: Result, row: dict[str, str]) -> list:
+    """Perubahan yang dijelaskan catatan ini. ID haltenya dicatat di row."""
     note = result.note
-    changes = conn.execute(
-        """SELECT DISTINCT place_id, before, after FROM changes
-           WHERE from_version = %s AND to_version = %s AND place_id IS NOT NULL
+    names = conn.execute(
+        """SELECT DISTINCT place_id, stop_name, before, after FROM changes
+           JOIN stops USING (place_id)
+           WHERE stop_id = place_id AND version_id IN (from_version, to_version)
              AND kind = ANY(%s)""",
-        [state.old.version_id, state.new.version_id, KINDS[note.tentang]],
+        [KINDS[note.tentang]],
     ).fetchall()
+    wanted = normalize(note.objek).removeprefix("halte ")
     found = {
-        change.place_id for change in changes
-        if normalize(note.objek).removeprefix("halte ") in {
-            normalize(name).removeprefix("halte ")
-            for name in (state.names.get(change.place_id), change.before, change.after) if name
-        }
+        place_id for place_id, *known in names
+        if wanted in {normalize(name).removeprefix("halte ") for name in known if name}
     }
     result.check(len(found) == 1, f"Di data, {note.objek} memang berubah.",
                  f"{note.objek} cocok dengan {len(found)} halte yang berubah, jadi belum pasti yang mana."
                  if found else f"Di data, tidak ada perubahan di halte {note.objek}.")
-    return found.pop() if len(found) == 1 else None
+    if len(found) != 1:
+        return []
+    row["objek_id"] = found.pop()
+    return explained_by(conn, row)
 
 
-def check_date(state, result: Result, article: str) -> None:
+def check_date(state, result: Result, article: str) -> str:
+    """Tanggal di catatan, kalau memang tertulis di berita dan masih di dalam rentang data."""
     text = result.note.berlaku_sejak
     if not text:
-        return
+        return ""
     try:
         day = date.fromisoformat(text)
     except ValueError:
         result.check(False, "", f"Tanggal {text} tidak terbaca.")
-        return
+        return ""
     month = MONTHS[day.month - 1]
     pattern = rf"\b0?{day.day}(\s+({month}|{month[:3]})\b|/0?{day.month}\b)"
     result.check(re.search(pattern, article, re.IGNORECASE),
@@ -155,23 +164,27 @@ def check_date(state, result: Result, article: str) -> None:
     if not state.old.feed_date < day <= state.new.feed_date:
         result.check(False, "", f"Tanggal {say_date(day)} di luar rentang data "
                                 f"({say_date(state.old.feed_date)} sampai {say_date(state.new.feed_date)}).")
+    return day.isoformat()
 
 
-def check_replacement(conn, state, result: Result, article: str) -> None:
+def check_replacement(conn, state, result: Result, article: str) -> str:
+    """Kode rute penggantinya seperti tertulis di data, dipisah spasi."""
     codes = result.note.rute_pengganti
-    if not codes:
-        return
-    wrong = [code for code in codes
-             if not find_route(conn, state, code, active=True) or not is_written(code, article)]
-    result.check(not wrong, f"Rute pengganti {say_list(codes)} ada di berita dan di data.",
-                 f"Rute pengganti {say_list(wrong)} tidak ada di berita atau di data.")
+    found = {code: find_route(conn, code, state.new.version_id) for code in codes}
+    wrong = [code for code in codes if not found[code] or not is_written(code, article)]
+    if codes:
+        result.check(not wrong, f"Rute pengganti {say_list(codes)} ada di berita dan di data.",
+                     f"Rute pengganti {say_list(wrong)} tidak ada di berita atau di data.")
+    return " ".join(route_id for route_id in found.values() if route_id)
 
 
-def find_route(conn, state, code: str, active: bool = False) -> str | None:
+def find_route(conn, code: str, version: int | None = None) -> str | None:
     """Kode rute seperti tertulis di data. 'jak 6' menjadi 'JAK.06'."""
-    versions = [state.new.version_id] if active else [state.old.version_id, state.new.version_id]
-    rows = conn.execute("SELECT DISTINCT route_id FROM routes WHERE version_id = ANY(%s)", [versions])
-    return next((row.route_id for row in rows if code_parts(row.route_id) == code_parts(code)), None)
+    routes = conn.execute(
+        "SELECT DISTINCT route_id FROM routes WHERE %(version)s::int IS NULL OR version_id = %(version)s",
+        {"version": version},
+    )
+    return next((row.route_id for row in routes if code_parts(row.route_id) == code_parts(code)), None)
 
 
 def code_parts(code: str) -> list[str]:
@@ -191,14 +204,6 @@ def whole_numbers(text: str) -> str:
     return re.sub(r"(?<=\d)\.(?=\d{3}\b)", "", text)
 
 
-def find_changes(conn, state, column: str, object_id: str, about: str) -> list:
-    return conn.execute(
-        f"""SELECT kind, place_id, after FROM changes
-            WHERE from_version = %s AND to_version = %s AND {column} = %s AND kind = ANY(%s)""",
-        [state.old.version_id, state.new.version_id, object_id, KINDS[about]],
-    ).fetchall()
-
-
 def same_stop(a: str, b: str) -> bool:
     """Nama halte di berita sering beda ejaan sedikit, atau tidak menyebut sisi seberangnya."""
     a, b = (re.sub(r"^(halte |bus stop |seberang )+", "", normalize(name)) for name in (a, b))
@@ -207,25 +212,18 @@ def same_stop(a: str, b: str) -> bool:
     return numbers[0] == numbers[1] and SequenceMatcher(None, a, b).ratio() >= 0.88
 
 
-def covers(known: dict, row: dict) -> bool:
-    """Apakah bukti yang sudah ada sudah mencakup baris ini?"""
-    if any(known[key] != row[key] for key in ("jenis_objek", "objek_id", "tentang")):
-        return False
-    return not known["hanya_halte"] or (
-        bool(row["hanya_halte"])
-        and set(row["hanya_halte"].split()) <= set(known["hanya_halte"].split())
-    )
+def preview(conn, state, evidence: list[dict], row: dict) -> tuple[bool, list[dict]]:
+    """Apakah kabar ini sudah tercatat, dan halte mana saja yang akan menampilkannya.
 
-
-def preview(conn, state, evidence: list[dict], row: dict) -> list[dict]:
-    """Halte yang akan menampilkan kabar ini. Dicoba di database, lalu dibatalkan lagi."""
-    pair = [state.old.version_id, state.new.version_id]
+    Dicoba di database, lalu dibatalkan lagi.
+    """
     with conn.transaction(force_rollback=True):
-        link_evidence(conn, [*evidence, row], *pair)
+        link_evidence(conn, evidence)
+        known = all(change.event_id for change in explained_by(conn, row))
+        link_evidence(conn, [*evidence, row])
         places = conn.execute(
-            """SELECT DISTINCT place_id FROM place_news
-               WHERE from_version = %s AND to_version = %s AND title = %s AND evidence_url = %s""",
-            [*pair, row["judul"], row["sumber_url"]],
+            "SELECT DISTINCT place_id FROM place_news WHERE title = %s AND evidence_url = %s",
+            [row["judul"], row["sumber_url"]],
         ).fetchall()
         stops = summaries(conn, state, [place.place_id for place in places])
-    return sorted(stops, key=lambda stop: stop["name"])
+    return known, sorted(stops, key=lambda stop: stop["name"])

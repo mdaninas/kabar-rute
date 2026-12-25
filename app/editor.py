@@ -14,6 +14,7 @@ from app.checker import Result, check_note
 from app.evidence import add_evidence, link_evidence, read_evidence
 from app.news import summaries
 from app.pages import render
+from app.places import load_places
 from app.reader import ReadError, ask_ai, fetch_article
 
 router = APIRouter(prefix="/berita", default_response_class=HTMLResponse)
@@ -68,6 +69,7 @@ def save(request: Request, token: Annotated[str, Form()]):
     state = request.app.state
     add_evidence(result.row)
     with state.pool.connection() as conn:
-        link_evidence(conn, read_evidence(), state.old.version_id, state.new.version_id)
+        link_evidence(conn, read_evidence())
+        state.places = load_places(conn, [state.old.version_id, state.new.version_id])
         stops = summaries(conn, state, [stop["place_id"] for stop in result.stops])
     return show(request, saved=(result.row["judul"], stops))

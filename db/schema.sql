@@ -3,9 +3,14 @@
 -- Di bagian akhir ada dua view: route_places dan place_news.
 -- Nama kolom input mengikuti GTFS supaya gampang dicocokkan dengan file aslinya.
 -- shapes.txt sengaja tidak dimuat: 77% ukuran data, tetapi hanya untuk menggambar garis di peta.
--- Diuji di PostgreSQL 16 dengan feed Transjakarta versi 14 Maret dan 21 November 2026.
+-- Diuji di PostgreSQL 16 dengan 10 versi feed Transjakarta, 14 Maret sampai 21 November 2026.
 
 BEGIN;
+
+-- Kalau file ini berubah, app/prepare.py menjalankannya lagi. Tabel lamanya boleh dibuang,
+-- karena semua isinya bisa dimuat ulang dari folder data.
+DROP TABLE IF EXISTS changes, events, route_fares, frequencies, stop_times, trips, stops, routes,
+                     feed_versions CASCADE;
 
 -- 1. Satu baris per ZIP. Feed ini tidak punya feed_info.txt dan calendar.txt-nya berlaku 2004-2027,
 --    jadi "kapan berubah" hanya bisa diketahui dari tanggal versi ini.
@@ -93,8 +98,6 @@ CREATE TABLE route_fares (
 --    Satu kejadian bisa menjelaskan banyak baris di tabel changes.
 CREATE TABLE events (
     event_id        bigserial PRIMARY KEY,
-    from_version    int  NOT NULL REFERENCES feed_versions,
-    to_version      int  NOT NULL REFERENCES feed_versions,
     title           text NOT NULL,                    -- contoh: Rute 10D dihapus
     verdict         text NOT NULL DEFAULT 'unreviewed' CHECK (verdict IN (
                         'unreviewed',
@@ -106,17 +109,16 @@ CREATE TABLE events (
     effective_date  date,                             -- tanggal kejadian, bukan tanggal data
     impact          jsonb,                            -- contoh: {"pengganti": "3C", "rute_pengganti": ["3C"]}
     evidence_url    text,                             -- berita atau pengumuman resmi
-    CHECK (from_version <> to_version),
     -- yang tampil ke penumpang wajib punya bukti
     CHECK (verdict NOT IN ('real', 'seasonal') OR evidence_url IS NOT NULL)
 );
 
--- 9. Hasil mentah perbandingan dua versi (tahap 2)
+-- 9. Hasil mentah perbandingan tiap dua versi yang berurutan (tahap 2)
 CREATE TABLE changes (
     change_id     bigserial PRIMARY KEY,
     event_id      bigint REFERENCES events ON DELETE SET NULL,   -- NULL = belum ada buktinya
-    from_version  int  NOT NULL REFERENCES feed_versions,
-    to_version    int  NOT NULL REFERENCES feed_versions,
+    from_version  int  NOT NULL REFERENCES feed_versions ON DELETE CASCADE,
+    to_version    int  NOT NULL REFERENCES feed_versions ON DELETE CASCADE,
     kind          text NOT NULL CHECK (kind IN (
                       'route_added', 'route_removed', 'route_renamed',
                       'stop_added_to_route', 'stop_removed_from_route',
@@ -143,17 +145,31 @@ JOIN stops s USING (version_id, stop_id);
 -- Kabar yang boleh dibaca penumpang: yang terbukti nyata dan yang terbukti musiman.
 -- Halaman web hanya membaca perubahan dari view ini, jadi yang belum ada buktinya tidak mungkin tampil.
 CREATE VIEW place_news AS
-SELECT c.from_version, c.to_version, c.place_id, c.kind, c.route_id, c.before, c.after,
+WITH dated AS (
+    -- Perubahannya terjadi setelah tanggal seen_after, dan sudah ada di data tanggal seen_by.
+    -- is_latest dihitung dari semua perubahan, juga yang belum ada buktinya. Kabar yang sudah
+    -- disusul perubahan lain hanya untuk riwayat.
+    SELECT c.*, f.feed_date AS seen_after, t.feed_date AS seen_by,
+           t.feed_date = max(t.feed_date) OVER (
+               PARTITION BY c.route_id, c.place_id, replace(c.kind, 'removed_from', 'added_to')
+           ) AS is_latest
+    FROM changes c
+    JOIN feed_versions f ON f.version_id = c.from_version
+    JOIN feed_versions t ON t.version_id = c.to_version
+)
+SELECT c.place_id, c.kind, c.route_id, c.before, c.after, c.from_version, c.to_version,
+       c.seen_after, c.seen_by, c.is_latest,
        e.event_id, e.title, e.verdict, e.effective_date, e.impact, e.evidence_url
-FROM changes c
+FROM dated c
 JOIN events e USING (event_id)
 WHERE e.verdict IN ('real', 'seasonal')
   AND c.kind IN ('stop_removed_from_route', 'stop_added_to_route', 'stop_renamed')
 UNION ALL
 -- Perubahan tarif tidak punya halte sendiri, jadi muncul di semua halte yang dilewati rutenya
-SELECT c.from_version, c.to_version, rp.place_id, c.kind, c.route_id, c.before, c.after,
+SELECT rp.place_id, c.kind, c.route_id, c.before, c.after, c.from_version, c.to_version,
+       c.seen_after, c.seen_by, c.is_latest,
        e.event_id, e.title, e.verdict, e.effective_date, e.impact, e.evidence_url
-FROM changes c
+FROM dated c
 JOIN events e USING (event_id)
 JOIN route_places rp ON rp.version_id = c.to_version AND rp.route_id = c.route_id
 WHERE e.verdict IN ('real', 'seasonal')

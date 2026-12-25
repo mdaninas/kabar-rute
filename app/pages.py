@@ -28,7 +28,7 @@ templates.env.globals["journey_url"] = journey_url
 
 
 def render(request: Request, template: str, status_code: int = 200, **context):
-    context |= {"old_date": say_date(request.app.state.old.feed_date),
-                "new_date": say_date(request.app.state.new.feed_date),
-                "editor": bool(os.environ.get("OPENAI_API_KEY"))}
+    state = request.app.state
+    context |= {"old_date": say_date(state.old.feed_date), "new_date": say_date(state.new.feed_date),
+                "versions": state.versions, "editor": bool(os.environ.get("OPENAI_API_KEY"))}
     return templates.TemplateResponse(request, template, context, status_code=status_code)

@@ -13,9 +13,8 @@ import psycopg
 
 def load_feed(conn: psycopg.Connection, path: Path) -> int:
     """Muat satu ZIP dan kembalikan version_id. ZIP yang sudah pernah dimuat dilewati."""
-    sha256 = hashlib.sha256(path.read_bytes()).hexdigest()
     loaded = conn.execute(
-        "SELECT version_id FROM feed_versions WHERE sha256 = %s", [sha256]
+        "SELECT version_id FROM feed_versions WHERE sha256 = %s", [sha256(path)]
     ).fetchone()
     if loaded:
         return loaded[0]
@@ -25,7 +24,7 @@ def load_feed(conn: psycopg.Connection, path: Path) -> int:
         version_id = conn.execute(
             """INSERT INTO feed_versions (feed_date, file_name, sha256)
                VALUES (%s, %s, %s) RETURNING version_id""",
-            [date.fromisoformat(path.stem), path.name, sha256],
+            [date.fromisoformat(path.stem), path.name, sha256(path)],
         ).fetchone()[0]
 
         _copy(conn, "routes (version_id, route_id, long_name, category, color, text_color)", (
@@ -59,6 +58,10 @@ def load_feed(conn: psycopg.Connection, path: Path) -> int:
             for f in _rows(feed, "fare_rules.txt")
         ))
     return version_id
+
+
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def to_seconds(clock: str) -> int:

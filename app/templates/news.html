@@ -1,23 +1,46 @@
-{# Satu pita hitam berisi satu kabar. Dipakai di halaman halte dan halaman cek perjalanan. #}
+{# Isi satu kabar, dipakai di pita hitam dan di garis waktu #}
 {% from "roundel.html" import roundel %}
+{% macro news_text(item, heading) -%}
+{% if item.routes %}
+<div class="roundels" aria-hidden="true">
+  {% for route in item.routes %}{{ roundel(route, item.gone) }}{% endfor %}
+</div>
+{% endif %}
+<div class="news-text">
+  <{{ heading }}>{{ item.headline }}</{{ heading }}>
+  {% if item.reason %}
+  <p>{{ item.reason }}.</p>
+  {% endif %}
+  {% if item.replacement %}
+  <p>Pengganti: {{ item.replacement }}.{% if not item.replacement_stops_here %} Penggantinya tidak lewat halte ini.{% endif %}</p>
+  {% endif %}
+  {% if item.stops and item.routes %}
+  <p class="visually-hidden">Rute {{ item.routes | map(attribute="route_id") | list | say_list }}.</p>
+  {% endif %}
+  {% for label, stops in item.stops %}
+  {{ stop_links(label, stops) }}
+  {% endfor %}
+  <p><a href="{{ item.source_url }}">Sumber: {{ item.source_name }}</a></p>
+</div>
+{%- endmacro %}
+
+{% macro stop_links(label, stops) -%}
+{% set links %}{% for place_id, name in stops %}<a href="/halte/{{ place_id }}">{{ name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}{% endset %}
+{% if stops | length > 3 %}
+<details>
+  <summary>{{ label }}: {{ stops | length }} halte</summary>
+  <p>{{ links }}</p>
+</details>
+{% else %}
+<p>{{ label }}: {{ links }}</p>
+{% endif %}
+{%- endmacro %}
+
+{# Satu pita hitam berisi satu kabar. Dipakai di halaman cek perjalanan. #}
 {% macro news_band(item) -%}
 <article class="band band-news">
   <div class="inner news">
-    {% if item.routes %}
-    <div class="roundels" aria-hidden="true">
-      {% for route in item.routes %}{{ roundel(route, item.gone) }}{% endfor %}
-    </div>
-    {% endif %}
-    <div class="news-text">
-      <h2>{{ item.headline }}</h2>
-      {% if item.reason %}
-      <p>{{ item.reason }}.</p>
-      {% endif %}
-      {% if item.replacement %}
-      <p>Pengganti: {{ item.replacement }}.{% if not item.replacement_stops_here %} Penggantinya tidak lewat halte ini.{% endif %}</p>
-      {% endif %}
-      <p><a href="{{ item.source_url }}">Sumber: {{ item.source_name }}</a></p>
-    </div>
+    {{ news_text(item, "h2") }}
   </div>
 </article>
 {%- endmacro %}
@@ -28,4 +51,24 @@
     <h2>{{ text }}</h2>
   </div>
 </div>
+{%- endmacro %}
+
+{# Garis waktu dari yang paling baru sampai data yang paling lama #}
+{% macro timeline(moments, start) -%}
+<ol class="timeline">
+  {% for moment in moments %}
+  <li>
+    <p class="when">{{ moment.when }}</p>
+    {% for item in moment.news %}
+    <article class="news">
+      {{ news_text(item, "h3") }}
+    </article>
+    {% endfor %}
+  </li>
+  {% endfor %}
+  <li>
+    <p class="when">{{ start }}</p>
+    <p class="start">Riwayatnya mulai dicatat dari sini.</p>
+  </li>
+</ol>
 {%- endmacro %}

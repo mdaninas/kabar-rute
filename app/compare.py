@@ -40,17 +40,12 @@ DIFFERENCES = {
 
 
 def compare(conn: psycopg.Connection, old: int, new: int) -> None:
-    """Isi tabel changes untuk sepasang versi. Hasil lama diganti, jadi aman diulang."""
-    pair = {"old": old, "new": new}
-    with conn.transaction():
+    """Catat semua beda antara dua versi di tabel changes."""
+    for kind, query in DIFFERENCES.items():
         conn.execute(
-            "DELETE FROM changes WHERE from_version = %(old)s AND to_version = %(new)s", pair
+            f"""INSERT INTO changes
+                    (from_version, to_version, kind, route_id, place_id, before, after)
+                SELECT %(old)s, %(new)s, %(kind)s, route_id, place_id, before::jsonb, after::jsonb
+                FROM ({query}) AS found (route_id, place_id, before, after)""",
+            {"old": old, "new": new, "kind": kind},
         )
-        for kind, query in DIFFERENCES.items():
-            conn.execute(
-                f"""INSERT INTO changes
-                        (from_version, to_version, kind, route_id, place_id, before, after)
-                    SELECT %(old)s, %(new)s, %(kind)s, route_id, place_id, before::jsonb, after::jsonb
-                    FROM ({query}) AS found (route_id, place_id, before, after)""",
-                pair | {"kind": kind},
-            )

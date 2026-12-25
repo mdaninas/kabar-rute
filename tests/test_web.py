@@ -14,16 +14,18 @@ def read(web, path: str) -> str:
 
 
 @pytest.mark.parametrize("place_id, expected", [
-    ("B05774P", ["Tosari 2", "1N tidak lewat sini lagi", "Rute 1N ditutup sejak 1 Juli 2026.",
+    ("B05774P", ["Tosari 2", "1 Juli 2026", "1N tidak lewat sini lagi", "Rute 1N ditutup.",
                  "Pengganti: 1P dan 9D, pindah di Benhil 3 atau Plaza Sentral.",
                  "Sumber: cnnindonesia.com"]),
-    ("H00126P", ["4, 4D, 6M, dan B25 tidak lewat sini lagi",
-                 "Halte Manggarai tutup sementara sejak 6 Mei 2026.",
+    ("H00126P", ["6 Mei 2026", "4, 4D, 6M, dan B25 tidak lewat sini lagi",
+                 "Halte Manggarai tutup sementara.",
                  "Pengganti: Halte Manggarai Temporer 1 atau 2."]),
-    ("B03295P", ["9F tidak lewat sini lagi", "3C sekarang lewat sini",
-                 "Rute 3C dialihkan ke Rusun Tambora sejak 26 September 2026."]),
-    ("H00215P", ["Setiabudi Integritas", "Dulu bernama Setiabudi"]),
-    ("B08291P", ["1Q sekarang lewat sini", "8E sekarang lewat sini"]),
+    ("B03295P", ["26 September 2026", "9F tidak lewat sini lagi", "3C mulai lewat sini",
+                 "Rute 3C dialihkan ke Rusun Tambora."]),
+    ("H00215P", ["Setiabudi Integritas", "21 Juni 2026", "Dulu bernama Setiabudi"]),
+    ("B08291P", ["18 April 2026", "1Q mulai lewat sini", "8E mulai lewat sini"]),
+    # Sumbernya tidak menyebut tanggal, jadi dikira-kira dari tanggal datanya
+    ("H00092P", ["Antara 28 Juli dan 31 Oktober 2026", "8A tidak lewat sini lagi"]),
 ])
 def test_kabar_di_halte(web, place_id, expected):
     page = read(web, f"/halte/{place_id}")

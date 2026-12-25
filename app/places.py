@@ -45,7 +45,7 @@ class Area:
 
 
 class Places:
-    """Semua halte di kedua versi data. Halte yang sudah tidak dilayani memakai nama terakhirnya."""
+    """Semua halte yang bisa dicari."""
 
     def __init__(self, rows: list):
         self.names = {row.place_id: row.name for row in rows}
@@ -137,6 +137,25 @@ class Places:
                  | {other: self.distance(center, other) / WALKING for other in (center, *others)})
             for center, *others in groups
         ]
+
+
+def load_places(conn, versions: list[int]) -> Places:
+    """Halte yang dilayani di versi data ini, ditambah halte lain yang punya riwayat.
+
+    Halte yang sudah tidak dilayani memakai nama terakhirnya.
+    """
+    return Places(conn.execute(
+        """SELECT DISTINCT ON (place_id) s.stop_id AS place_id, s.stop_name AS name, s.lat, s.lon,
+                  s.location_type = 1 AS is_station, route_count
+           FROM (SELECT version_id, place_id, count(*) AS route_count
+                 FROM route_places GROUP BY version_id, place_id) AS served
+           JOIN feed_versions USING (version_id)
+           JOIN stops s ON s.version_id = served.version_id AND s.stop_id = served.place_id
+           WHERE served.place_id IN (SELECT place_id FROM route_places WHERE version_id = ANY(%s)
+                                     UNION SELECT place_id FROM place_news)
+           ORDER BY place_id, feed_date DESC""",
+        [versions],
+    ).fetchall())
 
 
 def rounded(meters: float) -> int:

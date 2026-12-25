@@ -1,4 +1,4 @@
-"""Tahap 1 sampai 3.
+"""Tahap 1 sampai 3, dengan dua versi data. Yang memakai sepuluh versi ada di test_history.py.
 
 Angka acuannya dihitung terpisah, langsung dari kedua ZIP dan bukti.csv, tanpa kode di folder app.
 Kalau ada yang tidak cocok, cari sebabnya di kode. Jangan mengubah angkanya.
@@ -15,16 +15,16 @@ import pytest
     ("frequencies", 686, 747),
     ("route_fares", 244, 238),
 ])
-def test_isi_kedua_zip_masuk_semua(database, table, march, november):
-    counts = database.execute(
+def test_isi_kedua_zip_masuk_semua(two_feeds, table, march, november):
+    counts = two_feeds.execute(
         f"""SELECT count(*) FROM {table} JOIN feed_versions USING (version_id)
             GROUP BY feed_date ORDER BY feed_date"""
     ).fetchall()
     assert counts == [(march,), (november,)]
 
 
-def test_jumlah_perubahan_per_jenis(database):
-    counts = database.execute("SELECT kind, count(*) FROM changes GROUP BY kind").fetchall()
+def test_jumlah_perubahan_per_jenis(two_feeds):
+    counts = two_feeds.execute("SELECT kind, count(*) FROM changes GROUP BY kind").fetchall()
     assert dict(counts) == {
         "route_removed": 17,
         "route_added": 5,
@@ -36,8 +36,8 @@ def test_jumlah_perubahan_per_jenis(database):
     }
 
 
-def test_tiap_bukti_menempel_ke_perubahan(database):
-    total, unused = database.execute(
+def test_tiap_bukti_menempel_ke_perubahan(two_feeds):
+    total, unused = two_feeds.execute(
         """SELECT count(*),
                   count(*) FILTER (WHERE NOT EXISTS (
                       SELECT FROM changes c WHERE c.event_id = e.event_id))
@@ -46,8 +46,8 @@ def test_tiap_bukti_menempel_ke_perubahan(database):
     assert (total, unused) == (35, 0)
 
 
-def test_yang_boleh_tampil(database):
-    counts = database.execute(
+def test_yang_boleh_tampil(two_feeds):
+    counts = two_feeds.execute(
         "SELECT verdict, kind, count(*) FROM place_news GROUP BY verdict, kind"
     ).fetchall()
     assert {(verdict, kind): count for verdict, kind, count in counts} == {
@@ -57,7 +57,7 @@ def test_yang_boleh_tampil(database):
         ("real", "fare_changed"): 24,
         ("seasonal", "stop_removed_from_route"): 10,
     }
-    places = database.execute("SELECT count(DISTINCT place_id) FROM place_news").fetchone()[0]
+    places = two_feeds.execute("SELECT count(DISTINCT place_id) FROM place_news").fetchone()[0]
     assert places == 301
 
 
@@ -66,6 +66,6 @@ def test_yang_boleh_tampil(database):
     ("8E", {"B08291P"}),
     ("JAK.113", set()),  # buktinya soal nama, bukan soal jalur
 ])
-def test_bukti_tidak_dipakai_di_luar_isinya(database, route, places):
-    shown = database.execute("SELECT place_id FROM place_news WHERE route_id = %s", [route])
+def test_bukti_tidak_dipakai_di_luar_isinya(two_feeds, route, places):
+    shown = two_feeds.execute("SELECT place_id FROM place_news WHERE route_id = %s", [route])
     assert {place_id for (place_id,) in shown} == places

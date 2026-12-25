@@ -35,7 +35,7 @@ services:
       test: python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000')"
       interval: 2s
       timeout: 5s
-      retries: 30
+      retries: 150 # sekitar 5 menit, karena yang pertama kali memuat semua data rute dulu
 
 volumes:
   db-data:

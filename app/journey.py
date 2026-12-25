@@ -10,11 +10,9 @@ from itertools import pairwise, product
 from math import inf
 
 from app.network import CHANGING, Network, Ride, find_path
-from app.news import News, news_rows, to_news
+from app.news import ADDED, GONE, News, news_rows, to_news
 from app.places import NEAR, Area, Places, rounded
 from app.text import normalize, route_order, say_list
-
-GONE, ADDED = "stop_removed_from_route", "stop_added_to_route"
 
 
 @dataclass
@@ -190,7 +188,7 @@ def used_rows(conn, state, plan: Plan, start: Area, end: Area, other: Network) -
             for ride in leg.rides:
                 key = ride.route_id, place
                 linked[key] = linked.get(key, False) or ride.route_id in others
-    rows = news_rows(conn, state, list({place for _, place in linked}))
+    rows = news_rows(conn, list({place for _, place in linked}))
     return [(row, linked[row.route_id, row.place_id]) for row in rows
             if (row.route_id, row.place_id) in linked]
 
@@ -206,7 +204,8 @@ def journey_news(places: Places, plan: Plan, lost: list[tuple], found: list[tupl
 
     result = []
     for (_, kind, linked), rows in groups.items():
-        news = to_news(list({row.route_id: row for row in rows}.values()), set())
+        routes = {row.route_id: row for row in rows}
+        news = to_news(list(routes.values()), set(routes))
         news.replacement_stops_here = True  # kalimat itu hanya untuk halaman halte
         codes = say_list([route.route_id for route in news.routes])
         stops = say_list(list(dict.fromkeys(places.names[row.place_id] for row in rows)))

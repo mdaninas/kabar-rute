@@ -45,6 +45,7 @@ def test_catatan_yang_benar_lolos(web):
     result = check(web, a_note())
     assert result.passed and not result.known
     assert result.row["objek_id"] == "JAK.06"
+    assert result.row["versi_data"] == "2026-05-07"  # tanggalnya tidak ada di berita
     # 16 halte JAK.06 berubah di data. Beritanya hanya menyebut 4 nama, di dua sisi jalan.
     assert len(result.row["hanya_halte"].split()) == len(result.stops) == 8
 
@@ -70,7 +71,7 @@ def test_rute_yang_ditutup_berlaku_untuk_semua_halte(web):
     note = a_note(objek="1N", judul="Rute 1N ditutup", berlaku_sejak="2026-07-01",
                   pengganti="9D lalu 1P, pindah di Plaza Sentral", rute_pengganti=["9D", "1P"],
                   halte_disebut=[], kutipan="Mulai 1 Juli 2026 rute 1N dihapus")
-    assert len(check(web, note, article, evidence=[]).stops) == 51
+    assert len(check(web, note, article, evidence=[]).stops) == 52
     assert check(web, note, article).known  # sudah ada di bukti.csv
 
 
@@ -79,6 +80,29 @@ def test_perubahan_sebelum_data_lama_ditolak(web):
     note = a_note(objek="7Q", tentang="nama", judul="Rute 7Q sampai Cawang Cililitan",
                   berlaku_sejak="2025-08-12", kutipan=article)
     assert any("di luar rentang data" in item.text for item in check(web, note, article).checks)
+
+
+def test_rute_yang_hanya_ada_di_versi_tengah(web):
+    article = ("Mulai 11 Juni 2026 Transjakarta membuka rute PRJ2 Kampung Melayu - JIEXPO Kemayoran. "
+               "Rute ini hanya ada selama Jakarta Fair.")
+    note = a_note(objek="PRJ2", judul="Rute PRJ2 khusus Jakarta Fair", musiman=True,
+                  berlaku_sejak="2026-06-11", halte_disebut=[],
+                  kutipan="Rute ini hanya ada selama Jakarta Fair")
+    result = check(web, note, article)
+    assert result.passed and result.row["versi_data"] == "2026-06-30"
+    assert len(result.stops) == 15
+
+
+def test_berita_yang_waktunya_tidak_cocok_ditolak(web):
+    # Di data, JAK.42A hilang antara 30 Juni dan 28 Juli
+    article = "Mulai {} 2026 rute JAK.42A Pondok Kelapa - Kalimalang tidak dilayani lagi."
+    note = a_note(objek="JAK.42A", judul="Rute JAK.42A tidak dilayani lagi", halte_disebut=[],
+                  kutipan="rute JAK.42A Pondok Kelapa - Kalimalang tidak dilayani lagi")
+    july = note.model_copy(update={"berlaku_sejak": "2026-07-18"})
+    april = note.model_copy(update={"berlaku_sejak": "2026-04-18"})
+    assert check(web, july, article.format("18 Juli")).passed
+    result = check(web, april, article.format("18 April"))
+    assert any("terlalu jauh dari tanggal" in item.text for item in result.checks if not item.ok)
 
 
 def test_tarif_baru_harus_tertulis_di_berita(web):
@@ -130,7 +154,7 @@ def test_dari_tautan_sampai_tampil_ke_penumpang(web, database, ai):
 
     token = re.search(r'name="token" value="(\w+)"', page)[1]
     assert "Tersimpan" in web.post("/berita/simpan", data={"token": token}, headers=OWN_PAGE).text
-    assert "JAK.06 sekarang lewat sini" in web.get("/halte/B06788P").text
+    assert "JAK.06 mulai lewat sini" in web.get("/halte/B06788P").text
     assert read_evidence()[-1]["objek_id"] == "JAK.06"
 
     # Tombol simpan yang ditekan dua kali tidak membuat baris ganda
@@ -138,8 +162,7 @@ def test_dari_tautan_sampai_tampil_ke_penumpang(web, database, ai):
     assert len(read_evidence()) == 36
 
     evidence_path().write_bytes(evidence_path().read_bytes().rsplit(b"\n", 2)[0] + b"\n")
-    state = web.app.state
-    link_evidence(database, read_evidence(), state.old.version_id, state.new.version_id)
+    link_evidence(database, read_evidence())
 
 
 def test_masalah_dijelaskan_di_halaman(web, ai):

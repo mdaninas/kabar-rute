@@ -1,4 +1,4 @@
-"""Tahap 4 dan 6: halaman web. Penumpang mengisi asal dan tujuan, atau mencari satu halte."""
+"""Tahap 4, 6, dan 7: halaman web. Penumpang mengisi asal dan tujuan, atau mencari satu halte."""
 
 import os
 from contextlib import asynccontextmanager
@@ -13,11 +13,12 @@ from psycopg_pool import ConnectionPool
 
 from app import editor
 from app.db import database_url
+from app.history import full_history, stop_history
 from app.journey import check_journey, pick_areas, summary
 from app.network import Network
-from app.news import news_at, routes_at, summaries
+from app.news import routes_at, summaries
 from app.pages import journey_url, render
-from app.places import CONTAINS, Area, Places
+from app.places import CONTAINS, Area, load_places
 
 HERE = Path(__file__).resolve().parent
 JOURNEYS = [("Blok M", "Tanah Abang"), ("Rusun Tambora", "Penjaringan"), ("Manggarai", "Dukuh Atas")]
@@ -32,19 +33,8 @@ async def lifespan(app: FastAPI):
             feeds = conn.execute(
                 "SELECT version_id, feed_date FROM feed_versions ORDER BY feed_date"
             ).fetchall()
-            app.state.old, app.state.new = feeds[0], feeds[-1]
-            # Halte yang sudah tidak dilayani tetap bisa dicari, memakai nama terakhirnya
-            app.state.places = Places(conn.execute(
-                """SELECT DISTINCT ON (rp.place_id) rp.place_id, s.stop_name AS name, s.lat, s.lon,
-                          s.location_type = 1 AS is_station,
-                          count(*) OVER (PARTITION BY rp.version_id, rp.place_id) AS route_count
-                   FROM route_places rp
-                   JOIN stops s ON s.version_id = rp.version_id AND s.stop_id = rp.place_id
-                   WHERE rp.version_id IN (%(old)s, %(new)s)
-                   ORDER BY rp.place_id, rp.version_id = %(new)s DESC""",
-                {"old": feeds[0].version_id, "new": feeds[-1].version_id},
-            ).fetchall())
-            app.state.names = app.state.places.names
+            app.state.old, app.state.new, app.state.versions = feeds[0], feeds[-1], len(feeds)
+            app.state.places = load_places(conn, [feeds[0].version_id, feeds[-1].version_id])
             app.state.before = Network(conn, feeds[0].version_id)
             app.state.now = Network(conn, feeds[-1].version_id)
             app.state.examples = list(example_journeys(conn, app.state))
@@ -102,7 +92,7 @@ def journey(request: Request, dari: str = "", ke: str = "", dari_id: str = "", k
     start, end = pick_areas(state, starts, ends)
     with state.pool.connection() as conn:
         result = check_journey(conn, state, start, end)
-    return render(request, "journey.html", journey=result, names=state.names,
+    return render(request, "journey.html", journey=result, names=state.places.names,
                   other_starts=others(starts, start), other_ends=others(ends, end), **form)
 
 
@@ -115,11 +105,19 @@ def others(areas: list[Area], picked: Area) -> list[Area]:
 @app.get("/halte/{place_id}", response_class=HTMLResponse)
 def stop(request: Request, place_id: str):
     state = request.app.state
-    if place_id not in state.names:
+    if place_id not in state.places.names:
         return render(request, "not_found.html", status_code=404)
-    name = state.names[place_id]
+    name = state.places.names[place_id]
     with state.pool.connection() as conn:
         routes = routes_at(conn, state, [place_id])[place_id]
-        news = news_at(conn, state, {place_id: routes})[place_id]
-    return render(request, "stop.html", name=name, routes=routes, news=news,
+        history = stop_history(conn, place_id, routes)
+    return render(request, "stop.html", name=name, routes=routes, history=history,
                   dari=name, dari_id=place_id)
+
+
+@app.get("/riwayat", response_class=HTMLResponse)
+def history(request: Request):
+    state = request.app.state
+    with state.pool.connection() as conn:
+        moments = full_history(conn, state.places.names)
+    return render(request, "history.html", history=moments)

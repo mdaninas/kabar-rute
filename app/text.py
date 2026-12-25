@@ -39,5 +39,13 @@ def say_date(day: date) -> str:
     return f"{day.day}\u00a0{MONTHS[day.month - 1]}\u00a0{day.year}"
 
 
+def say_between(start: date, end: date) -> str:
+    """'antara 28 Juli dan 31 Oktober 2026'."""
+    first = say_date(start)
+    if start.year == end.year:
+        first = first.removesuffix(f"\u00a0{end.year}")
+    return f"antara {first} dan {say_date(end)}"
+
+
 def say_rupiah(amount: int) -> str:
     return f"Rp{amount:,}".replace(",", ".")
