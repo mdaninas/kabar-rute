@@ -51,23 +51,7 @@ def routes_at(conn, state, place_ids: list[str]) -> dict[str, list]:
 
 def news_at(conn, state, routes: dict[str, list]) -> dict[str, list[News]]:
     """Kabar di tiap halte. Yang hilang lebih dulu, lalu yang paling baru."""
-    rows = conn.execute(
-        """SELECT n.*, r.color, r.text_color,
-                  EXISTS (SELECT FROM changes c
-                          WHERE c.event_id = n.event_id AND c.kind = 'route_added') AS is_new_route
-           FROM place_news n
-           LEFT JOIN routes r ON r.route_id = n.route_id
-            AND r.version_id = CASE n.kind WHEN 'stop_removed_from_route'
-                                           THEN n.from_version ELSE n.to_version END
-           WHERE n.from_version = %s AND n.to_version = %s AND n.place_id = ANY(%s)""",
-        [state.old.version_id, state.new.version_id, list(routes)],
-    ).fetchall()
-    rows.sort(key=lambda row: (
-        not is_gone(row),
-        -(row.effective_date or date.min).toordinal(),
-        row.event_id,
-        route_order(row.route_id or ""),
-    ))
+    rows = news_rows(conn, state, list(routes))
     return {
         place_id: [
             to_news(list(group), {route.route_id for route in routes[place_id]})
@@ -78,6 +62,28 @@ def news_at(conn, state, routes: dict[str, list]) -> dict[str, list[News]]:
         ]
         for place_id in routes
     }
+
+
+def news_rows(conn, state, place_ids: list[str]) -> list:
+    """Perubahan yang ada buktinya di halte-halte ini, satu baris untuk tiap rute."""
+    rows = conn.execute(
+        """SELECT n.*, r.color, r.text_color,
+                  EXISTS (SELECT FROM changes c
+                          WHERE c.event_id = n.event_id AND c.kind = 'route_added') AS is_new_route
+           FROM place_news n
+           LEFT JOIN routes r ON r.route_id = n.route_id
+            AND r.version_id = CASE n.kind WHEN 'stop_removed_from_route'
+                                           THEN n.from_version ELSE n.to_version END
+           WHERE n.from_version = %s AND n.to_version = %s AND n.place_id = ANY(%s)""",
+        [state.old.version_id, state.new.version_id, place_ids],
+    ).fetchall()
+    rows.sort(key=lambda row: (
+        not is_gone(row),
+        -(row.effective_date or date.min).toordinal(),
+        row.event_id,
+        route_order(row.route_id or ""),
+    ))
+    return rows
 
 
 def to_news(rows: list, routes_here: set[str]) -> News:

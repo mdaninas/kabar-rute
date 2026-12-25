@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Halte tidak ditemukan{% endblock %}
+
+{% block main %}
+{% for text, similar in unknown %}
+<section class="band">
+  <div class="inner">
+    <h1>Tidak ada halte bernama “{{ text }}”</h1>
+    <p>{% if similar %}Mungkin maksudmu salah satu dari ini:{% else %}Coba ketik sebagian namanya saja, misalnya “tosari”.{% endif %}</p>
+    <ul class="stops">
+      {% for name, url in similar %}
+      <li><a href="{{ url }}">{{ name }}</a></li>
+      {% endfor %}
+    </ul>
+  </div>
+</section>
+{% endfor %}
+{% endblock %}

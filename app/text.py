@@ -11,6 +11,7 @@ ABBREVIATIONS = {
     "jl": "jalan", "jln": "jalan", "sbr": "seberang", "gg": "gang", "ps": "pasar",
     "st": "stasiun", "term": "terminal", "kel": "kelurahan", "kec": "kecamatan",
     "kb": "kebon", "kp": "kampung", "klp": "kelapa", "tj": "tanjung", "univ": "universitas",
+    "monas": "monumen nasional", "gbk": "gelora bung karno",
 }
 
 
@@ -26,11 +27,11 @@ def route_order(code: str) -> list:
             for part in re.findall(r"\d+|\D+", code)]
 
 
-def say_list(words: list[str]) -> str:
+def say_list(words: list[str], joiner: str = "dan") -> str:
     """['1', '1A', '3H'] menjadi '1, 1A, dan 3H'."""
     if len(words) < 3:
-        return " dan ".join(words)
-    return f"{', '.join(words[:-1])}, dan {words[-1]}"
+        return f" {joiner} ".join(words)
+    return f"{', '.join(words[:-1])}, {joiner} {words[-1]}"
 
 
 def say_date(day: date) -> str:

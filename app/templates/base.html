@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{% endblock %} | Kabar Rute</title>
-  <meta name="description" content="Cari haltemu, lalu lihat rute Transjakarta yang hilang dan yang baru.">
+  <meta name="description" content="Isi asal dan tujuanmu, lalu lihat rute Transjakarta yang hilang, yang baru, dan cara ke sana sekarang.">
   <meta name="theme-color" content="#ffd200">
   <link rel="icon" href="/static/icon.svg">
   <link rel="stylesheet" href="/static/style.css?v={{ style_version }}">
@@ -14,11 +14,20 @@
     <div class="inner">
       <a class="brand" href="/">Kabar Rute</a>
       {% block intro %}{% endblock %}
-      <form class="search" action="/" role="search">
-        <label class="visually-hidden" for="q">Nama halte</label>
-        <input id="q" name="q" type="search" value="{{ q }}" placeholder="Contoh: Tosari 2" autocomplete="off" required>
-        <button>Cari halte</button>
+      <form class="search" action="/perjalanan" role="search">
+        <div class="field">
+          <label for="dari">Dari</label>
+          <input id="dari" name="dari" type="search" value="{{ dari }}" placeholder="Contoh: Blok M" autocomplete="off" required>
+        </div>
+        <div class="field">
+          <label for="ke">Ke</label>
+          <input id="ke" name="ke" type="search" value="{{ ke }}" placeholder="{% if dari %}Mau ke mana?{% else %}Contoh: Tanah Abang{% endif %}" autocomplete="off">
+        </div>
+        {% if dari_id %}<input name="dari_id" type="hidden" value="{{ dari_id }}">{% endif %}
+        {% if ke_id %}<input name="ke_id" type="hidden" value="{{ ke_id }}">{% endif %}
+        <button>Cek</button>
       </form>
+      {% block hint %}{% endblock %}
     </div>
   </header>
   <main>

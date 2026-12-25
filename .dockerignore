@@ -1,0 +1,8 @@
+.git
+.venv
+.pytest_cache
+**/__pycache__
+
+# API key dan data rute tidak boleh ikut masuk ke image
+.env
+data

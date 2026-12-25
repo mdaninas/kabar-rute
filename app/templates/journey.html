@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% from "news.html" import news_band, no_news %}
+{% from "roundel.html" import roundel %}
+{% set start, end, plan = journey.start, journey.end, journey.plan %}
+{% block title %}{{ start.name }} ke {{ end.name }}{% endblock %}
+
+{# Tautan ke halte, dengan jaraknya kalau haltenya bukan halte yang diketik #}
+{% macro stop_link(place_id, area=None) -%}
+<a href="/halte/{{ place_id }}">{{ names[place_id] }}</a>
+{%- if area and area.meters(place_id) %} (sekitar {{ area.meters(place_id) }} m dari {{ area.name }}){% endif %}
+{%- endmacro %}
+
+{% macro ride(leg, first, last) -%}
+<li class="ride" style="--color:#{{ leg.rides[0].route.color }}">
+  <div class="ride-routes" aria-hidden="true">
+    {% for ride in leg.rides %}{{ roundel(ride.route) }}{% endfor %}
+  </div>
+  <p><span class="visually-hidden">Rute {{ leg.rides | map(attribute="route_id") | list | say_list("atau") }}.</span>
+    Naik di {{ stop_link(leg.board, start if first) }}</p>
+  <p>Turun di {{ stop_link(leg.alight, end if last) }}</p>
+  {% for ride in leg.rides if ride.note %}
+  <p class="note">{{ ride.note }}</p>
+  {% endfor %}
+</li>
+{%- endmacro %}
+
+{% block main %}
+<div class="band">
+  <div class="inner">
+    <h1 class="stop-name">{{ start.name }} ke {{ end.name }}</h1>
+    <p><a href="{{ journey_url(end.name, start.name, end.place_id, start.place_id) }}">Cek arah sebaliknya</a></p>
+  </div>
+</div>
+
+{% if not journey.close %}
+{% for item in journey.news %}
+{{ news_band(item) }}
+{% else %}
+{{ no_news("Belum ada kabar untuk perjalanan ini") }}
+{% endfor %}
+{% endif %}
+
+<section class="band">
+  <div class="inner">
+    {% if journey.close %}
+    <h2>Dua tempat ini berdekatan</h2>
+    <p>Tidak perlu naik bus, cukup jalan kaki.</p>
+    {% elif not plan %}
+    <h2>Jalur busnya tidak ketemu</h2>
+    <p>Menurut data {{ new_date }}, tidak ada jalur ke sana dengan tiga kali pindah bus atau kurang.</p>
+    {% else %}
+    <h2>Cara ke sana sekarang</h2>
+    <p>Menurut data {{ new_date }}, {% if plan.direct %}bisa langsung tanpa pindah bus{% else %}tidak ada bus yang langsung, jadi harus pindah{% endif %}.</p>
+    {% if plan.direct %}
+    <ul class="rides">
+      {% for leg in plan.direct %}{{ ride(leg, True, True) }}{% endfor %}
+    </ul>
+    {% endif %}
+    {% for option in plan.changing %}
+    <h3>{% if plan.direct %}Atau pindah{% else %}Pindah{% endif %} di {{ option.changes | say_list }}</h3>
+    {% if option.advised %}
+    <p>Ini pengganti yang disebut di beritanya.</p>
+    {% endif %}
+    <ol class="rides">
+      {% for leg in option.legs %}
+      {% if loop.previtem and loop.previtem.alight != leg.board %}
+      <li class="walk">Jalan kaki{% if leg.walk %} sekitar {{ leg.walk }} m{% endif %} ke {{ names[leg.board] }}</li>
+      {% endif %}
+      {{ ride(leg, loop.first, loop.last) }}
+      {% endfor %}
+    </ol>
+    {% endfor %}
+    {% endif %}
+  </div>
+</section>
+
+{% if other_starts or other_ends %}
+<section class="band band-others">
+  <div class="inner">
+    <h2>Bukan tempat yang kamu maksud?</h2>
+    {% if other_starts %}
+    <p>Dari:
+      {% for area in other_starts %}<a href="{{ journey_url(area.name, ke, area.place_id, ke_id) }}">{{ area.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}
+    </p>
+    {% endif %}
+    {% if other_ends %}
+    <p>Ke:
+      {% for area in other_ends %}<a href="{{ journey_url(dari, area.name, dari_id, area.place_id) }}">{{ area.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}
+    </p>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
+{% endblock %}

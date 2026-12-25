@@ -1,9 +1,14 @@
 # Kabar Rute
 
-Cari haltemu, lalu lihat rute Transjakarta yang hilang dan yang baru. Contohnya di halte Tosari 2:
+Isi asal dan tujuanmu, lalu lihat rute Transjakarta yang hilang, yang baru, dan cara ke sana sekarang. Contohnya dari Blok M ke Tanah Abang:
 
-> **1N tidak lewat sini lagi**
-> Rute 1N ditutup sejak 1 Juli 2026. Pengganti: 1P dan 9D, pindah di Benhil 3 atau Plaza Sentral.
+> **1N tidak melayani perjalanan ini lagi**
+> Rute 1N ditutup sejak 1 Juli 2026.
+>
+> **Cara ke sana sekarang**
+> Naik 1P di Blok M Jalur 2, turun di Benhil 3. Lalu naik 9D di Benhil 3, turun di Explorer Tanah Abang.
+
+Kalau tujuannya dikosongkan, yang dicari haltenya. Halaman tiap halte berisi rute yang hilang, yang baru, dan yang lewat sekarang.
 
 Kabar Rute bukan aplikasi resmi Transjakarta.
 
@@ -38,13 +43,24 @@ docker compose run --rm web python -m pytest
 |---|---|---|---|
 | 1 | `app/load.py` | Memasukkan dua versi data rute ke PostgreSQL | Data 14 Maret dan 21 November 2026 |
 | 2 | `app/compare.py` | Mencari semua bedanya | 1.042 perubahan |
-| 3 | `app/evidence.py` | Mencocokkannya dengan bukti di `data/bukti.csv` | 301 halte punya kabar per 25 Desember 2026 |
+| 3 | `app/evidence.py` | Mencocokkannya dengan bukti di `data/bukti.csv` | 309 halte punya kabar per 25 Desember 2026 |
 | 4 | `app/web.py`, `app/news.py` | Menampilkan kabarnya di halaman web | |
 | 5 | `app/reader.py` | AI membaca berita dan mencatat perubahannya | |
 | | `app/checker.py` | Memeriksa catatan AI, menolak yang tidak cocok | |
 | | `app/editor.py` | Halaman untuk menempel tautan dan menyimpan hasilnya | |
+| 6 | `app/places.py` | Mencari halte dari nama yang diketik, juga kalau disingkat atau salah ketik | |
+| | `app/network.py` | Mencari bus dari satu tempat ke tempat lain, paling banyak tiga kali pindah | |
+| | `app/journey.py` | Membandingkan perjalanannya di data lama dan baru, lalu mencocokkannya dengan bukti | |
 
 Perubahan yang belum ada buktinya tetap tersimpan di database, tetapi tidak ditampilkan. Bedanya bisa muncul karena data dirapikan, bukan karena rutenya benar-benar berubah.
+
+### Cara cek perjalanan memilih jalur
+
+- Halte lain dalam 300 meter ikut dihitung, atau 500 meter untuk sesama halte busway. Kalau nama haltenya beda dari yang diketik, jaraknya ditulis.
+- Rute yang langsung didahulukan. Kalau tidak ada, dicari jalur dengan pindah bus. Pindah lagi hanya disarankan kalau jalurnya jauh lebih pendek.
+- Pengganti yang disebut di berita ditaruh paling atas, asal tidak terlalu memutar.
+- Rute yang hanya jalan pada jam atau hari tertentu diberi keterangan. Royaltrans dan Bus Wisata tidak disarankan untuk pindah bus.
+- Lama perjalanan tidak ditampilkan, karena waktu tempuh di data rutenya bukan waktu yang sebenarnya.
 
 ## Menambah kabar
 

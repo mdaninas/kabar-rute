@@ -1,4 +1,7 @@
+# Izin menyebarkan data rute belum jelas, jadi ZIP-nya tidak ikut ke GitHub
 data/*.zip
+
 .env
-__pycache__/
 .venv/
+.pytest_cache/
+__pycache__/
