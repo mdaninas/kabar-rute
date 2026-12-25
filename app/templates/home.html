@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% from "stops.html" import stop_list %}
+{% block title %}{% if q %}Hasil untuk “{{ q }}”{% else %}Apa yang berubah di haltemu?{% endif %}{% endblock %}
+
+{% block intro %}
+{% if not q %}
+<h1>Apa yang berubah di haltemu?</h1>
+<p>Cari haltenya, lalu lihat rute Transjakarta yang hilang dan yang baru.</p>
+{% endif %}
+{% endblock %}
+
+{% block main %}
+<section class="band">
+  <div class="inner">
+    {% if q and not results %}
+    <h1>Tidak ada halte bernama “{{ q }}”</h1>
+    <p>Coba ketik sebagian namanya saja, misalnya “tosari”.</p>
+    {% elif q %}
+    <h1>Hasil untuk “{{ q }}”</h1>
+    {% if total > results | length %}
+    <p>Ada {{ total }} halte yang cocok, ini {{ results | length }} yang pertama. Ketik nama yang lebih lengkap untuk mempersempit.</p>
+    {% endif %}
+    {% else %}
+    <h2>Contoh halte yang berubah</h2>
+    {% endif %}
+    {{ stop_list(results) }}
+  </div>
+</section>
+{% endblock %}

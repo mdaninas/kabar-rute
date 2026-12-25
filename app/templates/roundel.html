@@ -1,0 +1,10 @@
+{# Bulatan kode rute seperti di papan halte. Rute yang tidak lewat lagi jadi cincin kosong bergaris. #}
+{% macro roundel(route, gone=False) -%}
+<span class="roundel{% if gone %} is-gone{% endif %}{% if route.route_id | length > 3 %} is-long{% endif %}" style="--color:#{{ route.color }};--text:#{{ route.text_color }}">
+  {%- if route.route_id.startswith("JAK.") -%}
+    <small>JAK</small> {{ route.route_id[4:] }}
+  {%- else -%}
+    {{ route.route_id }}
+  {%- endif -%}
+</span>
+{%- endmacro %}

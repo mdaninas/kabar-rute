@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{% endblock %} | Kabar Rute</title>
+  <meta name="description" content="Cari haltemu, lalu lihat rute Transjakarta yang hilang dan yang baru.">
+  <meta name="theme-color" content="#ffd200">
+  <link rel="icon" href="/static/icon.svg">
+  <link rel="stylesheet" href="/static/style.css?v={{ style_version }}">
+</head>
+<body>
+  <header class="band band-search">
+    <div class="inner">
+      <a class="brand" href="/">Kabar Rute</a>
+      {% block intro %}{% endblock %}
+      <form class="search" action="/" role="search">
+        <label class="visually-hidden" for="q">Nama halte</label>
+        <input id="q" name="q" type="search" value="{{ q }}" placeholder="Contoh: Tosari 2" autocomplete="off" required>
+        <button>Cari halte</button>
+      </form>
+    </div>
+  </header>
+  <main>
+    {% block main %}{% endblock %}
+  </main>
+  <footer class="band band-about">
+    <div class="inner">
+      <p>Kabar di sini didapat dengan membandingkan data rute {{ old_date }} dan {{ new_date }}. Perubahan yang belum ada buktinya tidak ditampilkan.</p>
+      <p>Kabar Rute bukan aplikasi resmi Transjakarta.</p>
+      {% if editor %}
+      <p><a href="/berita">Tambah kabar dari berita</a></p>
+      {% endif %}
+    </div>
+  </footer>
+</body>
+</html>

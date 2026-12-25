@@ -1,0 +1,17 @@
+{# Daftar halte dengan kabar dan rutenya. Dipakai di hasil pencarian dan halaman tambah kabar. #}
+{% macro stop_list(stops) -%}
+<ul class="stops">
+  {% for stop in stops %}
+  <li>
+    <a href="/halte/{{ stop.place_id }}">{{ stop.name }}</a>
+    {% for item in stop.news %}
+    <strong class="tag">{{ item.headline }}</strong>
+    {% endfor %}
+    <span>
+      {%- if stop.routes %}Dilewati {{ stop.routes | map(attribute="route_id") | join(", ") }}
+      {%- else %}Tidak ada rute yang lewat{% endif -%}
+    </span>
+  </li>
+  {% endfor %}
+</ul>
+{%- endmacro %}

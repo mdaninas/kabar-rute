@@ -1,0 +1,36 @@
+jenis_objek,objek_id,tentang,hanya_halte,judul,verdict,berlaku_sejak,pengganti,rute_pengganti,sumber_url
+halte,H00126P,jalur,,Halte Manggarai tutup sementara,real,2026-05-06,Halte Manggarai Temporer 1 atau 2,,https://www.antaranews.com/berita/5555244/halte-transjakarta-manggarai-ditutup-sementara-mulai-6-mei-2026
+halte,B08301P,jalur,,"Halte sementara pengganti Halte Manggarai, yang tutup sejak 6 Mei 2026",real,,,,https://www.antaranews.com/berita/5555244/halte-transjakarta-manggarai-ditutup-sementara-mulai-6-mei-2026
+halte,B08302P,jalur,,"Halte sementara pengganti Halte Manggarai, yang tutup sejak 6 Mei 2026",real,,,,https://www.antaranews.com/berita/5555244/halte-transjakarta-manggarai-ditutup-sementara-mulai-6-mei-2026
+rute,10D,jalur,,Rute 10D ditutup,real,2026-07-01,"Koridor 10 lalu 7F, pindah di Utan Kayu Rawamangun",10 7F,https://www.cnnindonesia.com/ekonomi/20260625161940-92-1373275/transjakarta-hapus-rute-1n-dan-10d-per-1-juli-ini-jalur-penggantinya
+rute,1N,jalur,,Rute 1N ditutup,real,2026-07-01,"1P dan 9D, pindah di Benhil 3 atau Plaza Sentral",1P 9D,https://www.cnnindonesia.com/ekonomi/20260625161940-92-1373275/transjakarta-hapus-rute-1n-dan-10d-per-1-juli-ini-jalur-penggantinya
+rute,SH2,tarif,,Tarif SH2 naik dari Rp3.500 menjadi Rp15.000,real,2026-09-01,,,https://www.inews.id/news/megapolitan/sah-tarif-transjakarta-blok-m-soetta-rp15000-berlaku-1-september-2026/all
+rute,9F,jalur,,Rute 9F digabung ke 3C,real,2026-09-26,3C,3C,https://www.antaranews.com/berita/5761372/transjakarta-gabungkan-rute-pengumpan-yang-layani-wilayah-rusun
+rute,12H,jalur,,Rute 12H digabung ke 12C,real,2026-09-26,12C,12C,https://www.antaranews.com/berita/5761372/transjakarta-gabungkan-rute-pengumpan-yang-layani-wilayah-rusun
+rute,10A,jalur,,Rute 10A ditutup,real,2026-09-26,12F atau JAK.15,12F JAK.15,https://www.antaranews.com/berita/5761372/transjakarta-gabungkan-rute-pengumpan-yang-layani-wilayah-rusun
+rute,3C,jalur,,Rute 3C dialihkan ke Rusun Tambora,real,2026-09-26,,,https://www.idntimes.com/news/indonesia/transjakarta-ubah-rute-3c-dan-12c-mulai-26-september-2026-00-phckt-sn3yj8
+rute,12C,jalur,,Rute 12C dialihkan ke Rusun Penjaringan,real,2026-09-26,,,https://www.idntimes.com/news/indonesia/transjakarta-ubah-rute-3c-dan-12c-mulai-26-september-2026-00-phckt-sn3yj8
+halte,H00282P,jalur,,Halte Mangga Besar arah selatan beroperasi lagi,real,2026-10-05,,,https://id.wikipedia.org/wiki/Halte_Transjakarta_Mangga_Besar
+halte,H00277P,jalur,,Halte Harmoni arah utara beroperasi lagi,real,2026-10-12,,,https://id.wikipedia.org/wiki/Halte_Transjakarta_Harmoni
+halte,H00279P,jalur,,Halte Sawah Besar arah utara beroperasi lagi,real,2026-10-12,,,https://id.wikipedia.org/wiki/Halte_Transjakarta_Sawah_Besar
+halte,H00215P,nama,,Halte Setiabudi ganti nama jadi Setiabudi Integritas,real,2026-06-21,,,https://megapolitan.kompas.com/read/2026/06/21/09043631/resmi-berganti-nama-halte-setiabudi-kini-jadi-halte-setiabudi-integritas
+rute,JAK.08,nama,,Nama JAK.08 di situs resmi sekarang Tanah Abang - Benhil via Roxy,real,,,,https://transjakarta.co.id/layanan/mikrotrans
+rute,JAK.09,nama,,Nama JAK.09 di situs resmi sekarang Tanah Abang - Karet via Roxy,real,,,,https://transjakarta.co.id/layanan/mikrotrans
+rute,JAK.113,nama,,Nama JAK.113 di situs resmi sekarang Tanah Merdeka - Kampung Sawah,real,,,,https://transjakarta.co.id/rute
+rute,JAK.48A,jalur,,Jalur JAK.48A berubah,real,2026-10-17,,,https://www.rctiplus.com/news/detail/inews/5492259/transjakarta-modifikasi-3-rute-mikrotrans-mulai-17-oktober-2026--ini-daftarnya
+rute,JAK.50,jalur,,Jalur JAK.50 berubah,real,2026-10-17,,,https://www.rctiplus.com/news/detail/inews/5492259/transjakarta-modifikasi-3-rute-mikrotrans-mulai-17-oktober-2026--ini-daftarnya
+rute,JAK.79,jalur,,Jalur JAK.79 berubah,real,2026-10-17,,,https://www.rctiplus.com/news/detail/inews/5492259/transjakarta-modifikasi-3-rute-mikrotrans-mulai-17-oktober-2026--ini-daftarnya
+rute,9H,jalur,B01048P B07505P B07506P B07507P B07508P B07510P B07728P B07729P,Rute 9H diperpanjang ke Tanah Baru,real,2026-06-20,,,https://megapolitan.kompas.com/read/2026/06/25/14153701/rute-transjakarta-9h-diperpanjang-ke-tanah-baru-depok-ini-titik
+rute,1Q,jalur,B08291P,Titik henti 1Q ditambah untuk arah Rempoa,real,2026-04-18,,,https://megapolitan.kompas.com/read/2026/04/19/08212531/titik-pemberhentian-transjakarta-blok-m-ke-rempoa-dan-bintaro-ditambah
+rute,8E,jalur,B08291P,Titik henti 8E ditambah untuk arah Bintaro,real,2026-04-18,,,https://megapolitan.kompas.com/read/2026/04/19/08212531/titik-pemberhentian-transjakarta-blok-m-ke-rempoa-dan-bintaro-ditambah
+rute,9ST,jalur,,"Ada rute khusus 9ST, Grogol Reformasi - Roxy",real,,,,https://transjakarta.co.id/rute
+rute,51ST,jalur,,Ada shuttle 51ST ke Ancol saat hari bebas kendaraan,real,,,,https://transjakarta.co.id/rute
+rute,JAK.42A,jalur,,Rute JAK.42A tidak dilayani lagi,real,,,,https://transjakarta.co.id/rute
+rute,8A,jalur,,Rute 8A tidak dilayani lagi,real,,Koridor 8,8,https://transjakarta.co.id/rute
+rute,21ST,jalur,,Shuttle 21ST tidak dilayani lagi,real,,,,https://transjakarta.co.id/rute
+rute,10C,jalur,,"Rute 10C hanya jalan saat musim liburan, kali ini sampai 6 Januari 2027",seasonal,,,,https://en.tempo.co/read/2125891/transjakarta-restores-tanjung-priok-port-route-until-january-6
+rute,7Q,nama,,"Nama 7Q berubah, kejadiannya sudah lama",late_data,2025-08-12,,,https://ekonomi.bisnis.com/read/20250812/98/1901453/mulai-hari-ini-128-transjakarta-rute-7q-blok-m-pgc-sampai-halte-cawang-cililitan
+rute,JAK.56,nama,,"Nama JAK.56 berubah, kejadiannya sudah lama",late_data,2025-12-01,,,https://x.com/PT_Transjakarta/status/2007749605165851027
+rute,S12R,jalur,,"Kode varian S12, bukan rute baru",data_fix,,,,https://transjakarta.co.id/rute
+rute,S14R,jalur,,"Kode varian S14, bukan rute baru",data_fix,,,,https://transjakarta.co.id/rute
+rute,S31R,jalur,,"Kode varian S31, bukan rute baru",data_fix,,,,https://transjakarta.co.id/rute

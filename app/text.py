@@ -1,0 +1,42 @@
+"""Mengolah dan menulis teks: nama halte, kode rute, tanggal, dan daftar."""
+
+import re
+from datetime import date
+
+MONTHS = ("Januari Februari Maret April Mei Juni Juli "
+          "Agustus September Oktober November Desember").split()
+
+# Nama halte di data banyak disingkat, sedangkan orang bisa mengetik "jalan" atau "stasiun".
+ABBREVIATIONS = {
+    "jl": "jalan", "jln": "jalan", "sbr": "seberang", "gg": "gang", "ps": "pasar",
+    "st": "stasiun", "term": "terminal", "kel": "kelurahan", "kec": "kecamatan",
+    "kb": "kebon", "kp": "kampung", "klp": "kelapa", "tj": "tanjung", "univ": "universitas",
+}
+
+
+def normalize(text: str) -> str:
+    """'Jln. Cendrawasih 2' menjadi 'jalan cendrawasih 2'."""
+    words = re.findall(r"\w+", text.lower())
+    return " ".join(ABBREVIATIONS.get(word, word) for word in words)
+
+
+def route_order(code: str) -> list:
+    """Urutan yang wajar: 1, 1A, 9D, 10, lalu JAK.06, JAK.48A."""
+    return [(0, int(part), "") if part.isdigit() else (1, 0, part)
+            for part in re.findall(r"\d+|\D+", code)]
+
+
+def say_list(words: list[str]) -> str:
+    """['1', '1A', '3H'] menjadi '1, 1A, dan 3H'."""
+    if len(words) < 3:
+        return " dan ".join(words)
+    return f"{', '.join(words[:-1])}, dan {words[-1]}"
+
+
+def say_date(day: date) -> str:
+    # Spasi yang tidak bisa dipatahkan, supaya "26 September 2026" selalu utuh di satu baris
+    return f"{day.day}\u00a0{MONTHS[day.month - 1]}\u00a0{day.year}"
+
+
+def say_rupiah(amount: int) -> str:
+    return f"Rp{amount:,}".replace(",", ".")

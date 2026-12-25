@@ -1,0 +1,41 @@
+name: kabar-rute
+
+services:
+  db:
+    image: postgres:16
+    attach: false # catatan PostgreSQL tidak ikut tampil di terminal
+    environment:
+      POSTGRES_USER: kabar
+      POSTGRES_PASSWORD: kabar
+      POSTGRES_DB: kabar_rute
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      # Lewat 127.0.0.1, karena saat pertama dibuat PostgreSQL sempat menyala sebentar tanpa jaringan
+      test: pg_isready -h 127.0.0.1 -U kabar -d kabar_rute
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  web:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://kabar:kabar@db:5432/kabar_rute
+      APP_URL: http://localhost:8010 # alamat yang ditulis di terminal, samakan dengan port di bawah
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-} # diisi di file .env
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-6-luna}
+    volumes:
+      - ./data:/srv/data # kabar yang disimpan masuk ke data/bukti.csv di folder ini
+    ports:
+      - "127.0.0.1:8010:8000" # hanya bisa dibuka dari laptop ini
+    healthcheck:
+      test: python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000')"
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  db-data:
