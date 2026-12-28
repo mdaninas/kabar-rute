@@ -3,6 +3,7 @@
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
+from threading import Thread
 from urllib.parse import urlencode
 
 from fastapi import FastAPI, Request
@@ -13,7 +14,9 @@ from psycopg_pool import ConnectionPool
 
 from app import editor
 from app.db import database_url
+from app.finder import Finder
 from app.history import full_history, stop_history
+from app.inbox import waiting
 from app.journey import check_journey, pick_areas, summary
 from app.network import Network
 from app.news import routes_at, summaries
@@ -38,9 +41,14 @@ async def lifespan(app: FastAPI):
             app.state.before = Network(conn, feeds[0].version_id)
             app.state.now = Network(conn, feeds[-1].version_id)
             app.state.examples = list(example_journeys(conn, app.state))
+            waiting(conn, app.state)
         app.state.pool = pool
+        app.state.finder = Finder(app.state)
+        if os.environ.get("OPENAI_API_KEY"):
+            Thread(target=app.state.finder.every_day, daemon=True).start()
         print(f"Siap. Buka {os.environ.get('APP_URL', 'http://localhost:8000')}")
         yield
+        app.state.finder.stopping.set()
 
 
 def example_journeys(conn, state):

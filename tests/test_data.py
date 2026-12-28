@@ -6,6 +6,9 @@ Kalau ada yang tidak cocok, cari sebabnya di kode. Jangan mengubah angkanya.
 
 import pytest
 
+from app.db import get_setting, set_setting
+from app.prepare import create_tables
+
 
 @pytest.mark.parametrize("table, march, november", [
     ("routes", 253, 241),
@@ -69,3 +72,12 @@ def test_yang_boleh_tampil(two_feeds):
 def test_bukti_tidak_dipakai_di_luar_isinya(two_feeds, route, places):
     shown = two_feeds.execute("SELECT place_id FROM place_news WHERE route_id = %s", [route])
     assert {place_id for (place_id,) in shown} == places
+
+
+def test_antrean_kabar_tidak_hilang_kalau_skema_berubah(two_feeds):
+    with two_feeds.transaction(force_rollback=True):
+        set_setting(two_feeds, "search_daily", "ya")
+        two_feeds.execute("COMMENT ON TABLE feed_versions IS 'isi schema.sql yang lama'")
+        create_tables(two_feeds)
+        assert two_feeds.execute("SELECT count(*) FROM routes").fetchone()[0] == 0  # dimuat ulang
+        assert get_setting(two_feeds, "search_daily") == "ya"

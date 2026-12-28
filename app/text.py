@@ -1,7 +1,9 @@
 """Mengolah dan menulis teks: nama halte, kode rute, tanggal, dan daftar."""
 
 import re
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
+
+WIB = timezone(timedelta(hours=7))  # Jakarta tidak mengenal pergantian jam musiman
 
 MONTHS = ("Januari Februari Maret April Mei Juni Juli "
           "Agustus September Oktober November Desember").split()
@@ -37,6 +39,12 @@ def say_list(words: list[str], joiner: str = "dan") -> str:
 def say_date(day: date) -> str:
     # Spasi yang tidak bisa dipatahkan, supaya "26 September 2026" selalu utuh di satu baris
     return f"{day.day}\u00a0{MONTHS[day.month - 1]}\u00a0{day.year}"
+
+
+def say_time(moment: datetime) -> str:
+    """'25 Desember 2026 pukul 15.04', menurut jam Jakarta."""
+    moment = moment.astimezone(WIB)
+    return f"{say_date(moment.date())} pukul\u00a0{moment:%H.%M}"
 
 
 def say_between(start: date, end: date) -> str:

@@ -1,27 +1,75 @@
 {% extends "base.html" %}
-{% from "stops.html" import stop_list %}
-{% block title %}Tambah kabar dari berita{% endblock %}
+{% from "news.html" import stop_links %}
+{% block title %}Kabar dari berita{% endblock %}
+
+{% block head %}
+{% if finder.progress and not candidates %}
+<meta http-equiv="refresh" content="5">
+{% endif %}
+{% endblock %}
+
+{% macro note_band(result, url) -%}
+<div class="band band-news">
+  <div class="inner news-text">
+    <h2>{{ result.note.judul }}</h2>
+    <p>“{{ result.note.kutipan }}”</p>
+    {% if url %}
+    <p><a href="{{ url }}">Sumber: {{ url | site }}</a></p>
+    {% endif %}
+  </div>
+</div>
+{%- endmacro %}
+
+{% macro check_list(result) -%}
+<ul class="checks">
+  {% for check in result.checks %}
+  <li>{% if check.ok %}<b aria-label="Cocok">✓</b>{% else %}<b class="bad" aria-label="Tidak cocok">✗</b>{% endif %} {{ check.text }}</li>
+  {% endfor %}
+</ul>
+{%- endmacro %}
+
+{# Yang dibaca penumpang di halaman halte, dan di halte mana saja #}
+{% macro shown_list(shown) -%}
+<div class="shown">
+  {% for headline, stops in shown.items() %}
+  <strong class="tag">{{ headline }}</strong>
+  {{ stop_links("Tampil di", stops) }}
+  {% endfor %}
+</div>
+{%- endmacro %}
 
 {% block main %}
 <section class="band">
   <div class="inner">
-    <h1>Tambah kabar dari berita</h1>
-    {% if not has_key %}
-    <p>API key OpenAI belum diisi. Di folder proyek, buat file bernama <code>.env</code> yang isinya satu baris: <code>OPENAI_API_KEY=</code> disambung key-mu. Simpan, lalu klik dua kali <code>jalankan.bat</code> lagi.</p>
+    <h1>Kabar dari berita</h1>
+    <p>AI mencari dan membaca beritanya, lalu program mencocokkannya dengan data rute. Kabarnya baru tampil ke penumpang setelah kamu simpan.</p>
+    {% if finder.progress %}
+    <p class="notice" role="status">{{ finder.progress }}. Halaman lain tetap bisa dibuka.{% if candidates %} <a href="/berita">Lihat hasil terbaru</a>{% endif %}</p>
     {% else %}
-    <p>Tempel tautan berita tentang perubahan rute Transjakarta. AI mencatat isinya, lalu program mencocokkannya dengan berita dan data rute.</p>
-    {% if error %}
-    <p class="error" role="alert">{{ error }}</p>
+    {% if finder.problem %}
+    <p class="notice" role="alert">Pencarian terakhir berhenti. {{ finder.problem }}</p>
     {% endif %}
-    <form class="reader" action="/berita" method="post" onsubmit="this.querySelector('button').textContent = 'Sedang dibaca, tunggu sebentar'">
-      <label for="url">Tautan berita</label>
-      <input id="url" name="url" type="url" value="{{ url }}" required>
-      <details{% if error and url %} open{% endif %}>
-        <summary>Tautannya tidak bisa dibuka? Tempel isi beritanya</summary>
-        <textarea name="article" rows="8" aria-label="Isi berita">{{ article }}</textarea>
-      </details>
-      <button>Baca beritanya</button>
-    </form>
+    {% if left %}
+    <p>Di data ada {{ left }} rute yang berubah dan belum dicari beritanya. Sekali mencari {{ per_run }} rute, biayanya paling banyak sekitar {{ per_run * cents }} sen dolar dari saldo OpenAI-mu.</p>
+    {% else %}
+    <p>Semua rute yang berubah di data sudah dicari beritanya.</p>
+    {% endif %}
+    {% endif %}
+    {% if daily %}
+    <p>Pencarian harian menyala. Tiap hari aplikasi mencari sendiri selama sedang dijalankan.</p>
+    {% endif %}
+    <div class="actions">
+      {% if left and not finder.progress %}
+      <form action="/berita/cari" method="post">
+        <button>Cari sekarang</button>
+      </form>
+      {% endif %}
+      <form action="/berita/harian" method="post">
+        <button class="secondary" name="nyala" value="{{ 'false' if daily else 'true' }}">{% if daily %}Matikan pencarian harian{% else %}Cari sendiri tiap hari{% endif %}</button>
+      </form>
+    </div>
+    {% if last_search %}
+    <p class="note">Terakhir mencari {{ last_search | say_time }}.</p>
     {% endif %}
   </div>
 </section>
@@ -32,52 +80,96 @@
 </div>
 <section class="band">
   <div class="inner">
-    <h2>Kabarnya sudah tampil di {{ saved[1] | length }} halte</h2>
-    {{ stop_list(saved[1]) }}
+    <h2>Penumpang sekarang membaca ini</h2>
+    {{ shown_list(saved[1]) }}
   </div>
 </section>
 {% endif %}
 
-{% if results is not none and not results %}
+{% if results is defined %}
+{% set bad = results | rejectattr("passed") | list %}
 <div class="band band-news">
-  <h2 class="inner">AI tidak menemukan perubahan rute di berita ini</h2>
+  <h2 class="inner">
+    {%- if not results %}AI tidak menemukan perubahan rute di berita ini
+    {%- elif bad | length < results | length %}{{ results | length - bad | length }} kabar dari berita ini masuk ke daftar di bawah
+    {%- else %}Kabar dari berita ini tidak lolos pemeriksaan{% endif -%}
+  </h2>
 </div>
-{% endif %}
-
-{% for token, result in results or [] %}
+{% for result in bad %}
 <article>
-  <div class="band band-news">
-    <div class="inner news-text">
-      <h2>{{ result.note.judul }}</h2>
-      <p>“{{ result.note.kutipan }}”</p>
-    </div>
-  </div>
+  {{ note_band(result, "") }}
   <div class="band">
     <div class="inner">
-      <ul class="checks">
-        {% for check in result.checks %}
-        <li>{% if check.ok %}<b aria-label="Cocok">✓</b>{% else %}<b class="bad" aria-label="Tidak cocok">✗</b>{% endif %} {{ check.text }}</li>
-        {% endfor %}
-      </ul>
-      {% if not result.passed %}
-      <p class="error">Tidak bisa disimpan, karena ada yang tidak cocok.</p>
-      {% elif result.known %}
-      <p>Kabar ini sudah tercatat, jadi tidak perlu disimpan lagi.</p>
-      {% elif not result.stops %}
-      <p>Kabar tentang nama rute tidak ditampilkan di halaman halte, jadi tidak perlu disimpan.</p>
-      {% else %}
-      <h2>Akan tampil di {{ result.stops | length }} halte</h2>
-      {{ stop_list(result.stops[:4]) }}
-      {% if result.stops | length > 4 %}
-      <p>Dan {{ result.stops | length - 4 }} halte lainnya.</p>
-      {% endif %}
-      <form action="/berita/simpan" method="post">
-        <input type="hidden" name="token" value="{{ token }}">
-        <button>Simpan kabar ini</button>
-      </form>
-      {% endif %}
+      {{ check_list(result) }}
+      <p class="notice">Tidak bisa disimpan, karena ada yang tidak cocok.</p>
     </div>
   </div>
 </article>
 {% endfor %}
+{% endif %}
+
+{% if candidates %}
+<div class="band">
+  <h2 class="inner">{{ candidates | length }} kabar menunggu persetujuanmu</h2>
+</div>
+{% for item in candidates %}
+<article>
+  {{ note_band(item.result, item.url) }}
+  <div class="band">
+    <div class="inner">
+      <h3>Yang akan dibaca penumpang</h3>
+      {{ shown_list(item.shown) }}
+      <details>
+        <summary>Lolos {{ item.result.checks | length }} pemeriksaan</summary>
+        {{ check_list(item.result) }}
+      </details>
+      {% if item.others %}
+      <p>Berita lain yang sama: {% for url in item.others %}<a href="{{ url }}">{{ url | site }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>
+      {% endif %}
+      <div class="actions">
+        <form action="/berita/simpan" method="post">
+          <button name="note_id" value="{{ item.note_id }}">Simpan kabar ini</button>
+        </form>
+        <form action="/berita/buang" method="post">
+          <button class="secondary" name="note_id" value="{{ item.note_id }}">Buang</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</article>
+{% endfor %}
+{% endif %}
+
+<section class="band">
+  <div class="inner">
+    <h2>Punya tautan beritanya?</h2>
+    {% if error %}
+    <p class="notice" role="alert">{{ error }}{% if error.can_paste %} Kamu juga bisa menempel isi beritanya di bawah.{% endif %}</p>
+    {% endif %}
+    <form class="reader" action="/berita" method="post" onsubmit="this.querySelector('button').textContent = 'Sedang dibaca, tunggu sebentar'">
+      <label for="url">Tautan berita</label>
+      <input id="url" name="url" type="url" value="{{ url }}" required>
+      <details{% if url %} open{% endif %}>
+        <summary>Tautannya tidak bisa dibuka? Tempel isi beritanya</summary>
+        <textarea name="article" rows="8" aria-label="Isi berita">{{ article }}</textarea>
+      </details>
+      <button>Baca beritanya</button>
+    </form>
+  </div>
+</section>
+
+{% if failed %}
+<section class="band">
+  <div class="inner">
+    <details>
+      <summary>Berita terakhir yang tidak jadi kabar</summary>
+      <ul class="failed">
+        {% for url, title, reason, can_paste in failed %}
+        <li><a href="{{ url }}">{{ title or url | site }}</a> {{ reason }}{% if can_paste %} <a href="/berita?url={{ url | urlencode }}#url">Tempel isinya</a>{% endif %}</li>
+        {% endfor %}
+      </ul>
+    </details>
+  </div>
+</section>
+{% endif %}
 {% endblock %}

@@ -37,7 +37,10 @@ def prepare(conn: psycopg.Connection, feeds: Sequence[Path] = ()) -> None:
 
 
 def create_tables(conn: psycopg.Connection) -> None:
-    """Jalankan schema.sql kalau tabelnya belum ada, atau kalau isi filenya sudah berubah."""
+    """Jalankan schema.sql kalau tabelnya belum ada, atau kalau isi filenya sudah berubah.
+
+    Tabel di inbox.sql hanya dibuat kalau belum ada, karena isinya tidak bisa dimuat ulang.
+    """
     schema = (ROOT / "db" / "schema.sql").read_text(encoding="utf-8")
     fingerprint = hashlib.sha256(schema.encode()).hexdigest()
     applied = conn.execute(
@@ -46,6 +49,7 @@ def create_tables(conn: psycopg.Connection) -> None:
     if applied != fingerprint:
         conn.execute(schema)
         conn.execute(f"COMMENT ON TABLE feed_versions IS '{fingerprint}'")
+    conn.execute((ROOT / "db" / "inbox.sql").read_text(encoding="utf-8"))
 
 
 def report(conn: psycopg.Connection) -> None:

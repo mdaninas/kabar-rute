@@ -23,7 +23,7 @@ Tanpa `jalankan.bat`, perintahnya `docker compose up --build`. Kalau port 8010 s
 
 ### Mengaktifkan AI
 
-AI dipakai untuk membaca berita dan mencatat perubahan rutenya. Tanpa AI, halaman untuk penumpang tetap jalan.
+AI dipakai untuk mencari berita, membacanya, dan mencatat perubahan rutenya. Tanpa AI, halaman untuk penumpang tetap jalan.
 
 1. Di folder ini, buat file bernama `.env` yang isinya satu baris: `OPENAI_API_KEY=` disambung API key OpenAI-mu, tanpa spasi. Kalau memakai Notepad, pilih "All files" saat menyimpan supaya namanya tidak menjadi `.env.txt`.
 2. Klik dua kali `jalankan.bat` lagi.
@@ -45,13 +45,16 @@ docker compose run --rm web python -m pytest
 | 2 | `app/compare.py` | Mencari beda tiap dua versi yang berurutan | 1.711 perubahan |
 | 3 | `app/evidence.py` | Mencocokkannya dengan bukti di `data/bukti.csv` | 310 halte punya kabar per 25 Desember 2026 |
 | 4 | `app/web.py`, `app/news.py` | Menampilkan kabarnya di halaman web | |
-| 5 | `app/reader.py` | AI membaca berita dan mencatat perubahannya | |
+| 5 | `app/article.py` | Membuka halaman berita, mengambil teks dan tanggal terbitnya | |
+| | `app/reader.py` | AI membaca berita dan mencatat perubahannya | |
 | | `app/checker.py` | Memeriksa catatan AI, menolak yang tidak cocok | |
-| | `app/editor.py` | Halaman untuk menempel tautan dan menyimpan hasilnya | |
+| | `app/editor.py` | Halaman untuk mencari berita dan menyetujui kabarnya | |
 | 6 | `app/places.py` | Mencari halte dari nama yang diketik, juga kalau disingkat atau salah ketik | |
 | | `app/network.py` | Mencari bus dari satu tempat ke tempat lain, paling banyak tiga kali pindah | |
 | | `app/journey.py` | Membandingkan perjalanannya di data lama dan baru, lalu mencocokkannya dengan bukti | |
 | 7 | `app/history.py` | Menyusun riwayat tiap halte dan riwayat semua halte menurut waktunya | |
+| 8 | `app/finder.py` | Mencari berita untuk rute yang berubah tetapi belum ada buktinya | 130 rute perlu dicari per 28 Desember 2026 |
+| | `app/inbox.py` | Menyimpan kabar yang lolos pemeriksaan sampai kamu setujui | |
 
 Perubahan yang belum ada buktinya tetap tersimpan di database, tetapi tidak ditampilkan. Bedanya bisa muncul karena data dirapikan, bukan karena rutenya benar-benar berubah.
 
@@ -72,15 +75,26 @@ Perubahan yang belum ada buktinya tetap tersimpan di database, tetapi tidak dita
 
 ## Menambah kabar
 
-Buka http://localhost:8010/berita, tempel tautan beritanya, lalu tekan "Baca beritanya". AI mencatat rute, tanggal, pengganti, dan halte yang disebut. Setelah itu program memeriksa:
+Buka http://localhost:8010/berita. Beritanya bisa didapat dengan dua cara, dan dua-duanya memakai saldo OpenAI-mu:
+
+- **Dicari sendiri.** Tekan "Cari sekarang". AI mencari berita untuk 10 rute yang berubah di data tetapi belum ada buktinya. Biayanya paling banyak sekitar 30 sen dolar. Kalau "Cari sendiri tiap hari" ditekan, pencariannya jalan sekali sehari selama aplikasinya menyala. Bawaannya mati.
+- **Ditempel sendiri.** Tempel tautan beritanya, lalu tekan "Baca beritanya".
+
+AI mencatat rute, tanggal, pengganti, dan halte yang disebut. Setelah itu program memeriksa:
 
 - kutipannya benar-benar ada di berita
-- rute dan perubahannya memang ada di data
+- rute dan perubahannya memang ada di data, dan belum tercatat
+- kalau menurut berita dibuka, di data ada yang bertambah. Kalau ditutup, di data ada yang hilang
 - halte yang disebut berita memang berubah di data
 - tanggal, rute pengganti, dan semua angka di judul tertulis di berita
 - tanggalnya di dalam rentang data, dan tidak lebih dari 60 hari dari waktu perubahannya di data
+- tanggalnya tidak lebih dari 90 hari sesudah beritanya terbit
 
-Kalau semua cocok, muncul tombol "Simpan kabar ini". Hasilnya masuk ke `data/bukti.csv`. Kalau ada satu saja yang tidak cocok, kabarnya tidak bisa disimpan dan alasannya ditampilkan.
+Kabar yang lolos menunggu di halaman itu. Kamu bisa melihat tulisan yang akan dibaca penumpang dan haltenya, lalu menekan "Simpan kabar ini" atau "Buang". Yang disimpan masuk ke `data/bukti.csv`. Kalau ada satu saja yang tidak cocok, kabarnya tidak bisa disimpan dan alasannya ditampilkan.
+
+Tiap rute dicari sekali saja, kecuali kalau berubah lagi di data yang lebih baru.
+
+Situs yang melarang isinya dibaca AI tidak dibaca. Per 28 Desember 2026, contohnya Kompas dan ANTARA. Larangannya dilihat dari `robots.txt` dan dari tulisan di halaman beritanya. Berita yang sama biasanya ada di situs lain.
 
 `bukti.csv` juga bisa diisi sendiri. Pakai editor teks seperti VS Code, bukan Excel, karena Excel bisa mengubah format tanggalnya. Setelah itu klik dua kali `jalankan.bat` lagi.
 

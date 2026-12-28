@@ -8,6 +8,7 @@
   <meta name="theme-color" content="#ffd200">
   <link rel="icon" href="/static/icon.svg">
   <link rel="stylesheet" href="/static/style.css?v={{ style_version }}">
+  {% block head %}{% endblock %}
 </head>
 <body>
   <header class="band band-search">
@@ -38,7 +39,7 @@
       <p>Kabar di sini didapat dengan membandingkan {{ versions }} versi data rute, dari {{ old_date }} sampai {{ new_date }}. Perubahan yang belum ada buktinya tidak ditampilkan.</p>
       <p>Kabar Rute bukan aplikasi resmi Transjakarta.</p>
       {% if editor %}
-      <p><a href="/berita">Tambah kabar dari berita</a></p>
+      <p><a href="/berita">Kabar dari berita{% if waiting %} ({{ waiting }} menunggu persetujuanmu){% endif %}</a></p>
       {% endif %}
     </div>
   </footer>

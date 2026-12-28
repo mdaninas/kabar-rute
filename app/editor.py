@@ -1,26 +1,24 @@
-"""Tahap 5, bagian 3: halaman untuk menambah kabar dari berita.
+"""Tahap 5 dan 8: halaman untuk menyetujui kabar yang dibaca AI dari berita.
 
 Halaman ini untuk pemilik aplikasi, bukan penumpang. Tanpa OPENAI_API_KEY, isinya hanya petunjuk.
 """
 
 import os
-import secrets
+from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 
-from app.checker import Result, check_note
+from app.article import Article, ReadError, clean_url, fetch_article
+from app.db import get_setting, set_setting
 from app.evidence import add_evidence, link_evidence, read_evidence
-from app.news import summaries
+from app.finder import CENTS, PER_RUN, targets
+from app.inbox import close, failed, read_news, shown_to_riders, waiting
 from app.pages import render
 from app.places import load_places
-from app.reader import ReadError, ask_ai, fetch_article
 
 router = APIRouter(prefix="/berita", default_response_class=HTMLResponse)
-
-# Hasil baca terakhir yang lolos. Yang disimpan selalu dari sini, bukan dari isian di browser.
-waiting: dict[str, Result] = {}
 
 
 def from_own_page(request: Request) -> None:
@@ -30,46 +28,71 @@ def from_own_page(request: Request) -> None:
 
 
 def show(request: Request, **context):
-    defaults = {"has_key": bool(os.environ.get("OPENAI_API_KEY")),
-                "url": "", "article": "", "error": None, "results": None, "saved": None}
-    return render(request, "editor.html", **(defaults | context))
+    if not os.environ.get("OPENAI_API_KEY"):
+        return render(request, "editor_no_key.html")
+    state = request.app.state
+    with state.pool.connection() as conn:
+        last = get_setting(conn, "last_search")
+        context |= {
+            "candidates": waiting(conn, state), "failed": failed(conn),
+            "finder": state.finder, "left": len(targets(conn)), "per_run": PER_RUN, "cents": CENTS,
+            "daily": get_setting(conn, "search_daily"),
+            "last_search": last and datetime.fromisoformat(last),
+        }
+    return render(request, "editor.html", **context)
+
+
+def back_to_page() -> RedirectResponse:
+    return RedirectResponse("/berita", 303)
 
 
 @router.get("")
-def form(request: Request):
-    return show(request)
+def page(request: Request, url: str = ""):
+    return show(request, url=url)
 
 
 @router.post("", dependencies=[Depends(from_own_page)])
 def read(request: Request, url: Annotated[str, Form()], article: Annotated[str, Form()] = ""):
-    state = request.app.state
+    """Baca satu berita yang tautannya ditempel sendiri."""
+    url = clean_url(url)
     try:
-        text = article.strip() or fetch_article(url)
-        notes = ask_ai(text)
+        results = read_news(request.app.state, url,
+                            Article(article) if article.strip() else fetch_article(url))
     except ReadError as error:
         return show(request, url=url, article=article, error=error)
+    return show(request, results=results)
 
-    evidence = read_evidence()
-    with state.pool.connection() as conn:
-        results = [check_note(conn, state, text, url, note, evidence) for note in notes]
-    waiting.clear()
-    waiting.update(
-        (secrets.token_hex(8), result) for result in results if result.row and not result.known
-    )
-    tokens = {id(result): token for token, result in waiting.items()}
-    return show(request, url=url, results=[(tokens.get(id(result)), result) for result in results])
+
+@router.post("/cari", dependencies=[Depends(from_own_page)])
+def search(request: Request):
+    request.app.state.finder.start()
+    return back_to_page()
+
+
+@router.post("/harian", dependencies=[Depends(from_own_page)])
+def daily(request: Request, nyala: Annotated[bool, Form()]):
+    with request.app.state.pool.connection() as conn:
+        set_setting(conn, "search_daily", "ya" if nyala else None)
+    return back_to_page()
+
+
+@router.post("/buang", dependencies=[Depends(from_own_page)])
+def dismiss(request: Request, note_id: Annotated[int, Form()]):
+    with request.app.state.pool.connection() as conn:
+        close(conn, note_id, "dismissed")
+    return back_to_page()
 
 
 @router.post("/simpan", dependencies=[Depends(from_own_page)])
-def save(request: Request, token: Annotated[str, Form()]):
-    result = waiting.pop(token, None)
-    if result is None:
-        return show(request, error="Kabar ini sudah disimpan, atau hasil bacanya sudah diganti "
-                                   "yang lebih baru. Baca beritanya sekali lagi.")
+def save(request: Request, note_id: Annotated[int, Form()]):
+    """Yang disimpan selalu dari database, bukan dari isian di browser."""
     state = request.app.state
-    add_evidence(result.row)
     with state.pool.connection() as conn:
+        result = close(conn, note_id, "saved")
+        if result is None:
+            return back_to_page()
+        add_evidence(result.row)
         link_evidence(conn, read_evidence())
         state.places = load_places(conn, [state.old.version_id, state.new.version_id])
-        stops = summaries(conn, state, [stop["place_id"] for stop in result.stops])
-    return show(request, saved=(result.row["judul"], stops))
+        shown = shown_to_riders(conn, state, result.row)
+    return show(request, saved=(result.row["judul"], shown))

@@ -1,20 +1,20 @@
-"""Tahap 5, bagian 1: AI membaca satu berita dan mencatat perubahan yang disebut di dalamnya.
+"""Tahap 5 dan 8: semua yang ditanyakan ke AI, yaitu membaca berita dan mencari berita.
 
 Catatan AI belum boleh dipercaya. Pemeriksaannya ada di app/checker.py.
 """
 
 import os
 from typing import Literal
-from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
 
 import openai
-from bs4 import BeautifulSoup
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
+
+from app.article import Article, ReadError, clean_url
 
 MODEL = "gpt-6-luna"  # bisa diganti lewat OPENAI_MODEL di file .env
 MAX_CHARS = 30_000
+MAX_LINKS = 5  # berita yang dibaca dari satu pencarian
+MAX_SEARCHES = 2  # pencarian untuk satu pertanyaan, karena OpenAI menghitung biayanya per pencarian
 
 INSTRUCTIONS = """\
 Kamu membaca berita tentang bus Transjakarta dan mencatat perubahan rute, halte, atau tarif.
@@ -34,6 +34,9 @@ class Note(BaseModel):
     tentang: Literal["jalur", "nama", "tarif"] = Field(
         description="jalur kalau rute atau halte dibuka, ditutup, atau halte yang dilewati berubah"
     )
+    perubahan: Literal["dibuka", "ditutup", "berubah"] = Field(
+        description="dibuka juga kalau beroperasi lagi, ditutup juga kalau hanya sementara"
+    )
     judul: str = Field(description="Paling banyak 10 kata, seperti: Rute 1N ditutup")
     musiman: bool = Field(description="true kalau rute memang hanya jalan pada musim tertentu")
     berlaku_sejak: str | None = Field(description="Tanggal mulai berlaku, seperti 2026-07-01")
@@ -52,48 +55,68 @@ class Notes(BaseModel):
     catatan: list[Note]
 
 
-class ReadError(Exception):
-    """Pesannya ditulis untuk ditampilkan di halaman web."""
+class Links(BaseModel):
+    tautan: list[str] = Field(
+        description=f"Alamat lengkap halamannya, yang paling cocok lebih dulu, paling banyak {MAX_LINKS}"
+    )
 
 
-def fetch_article(url: str) -> str:
-    """Isi halaman berita sebagai teks biasa."""
-    if urlsplit(url).scheme not in ("http", "https"):
-        raise ReadError("Tautannya harus diawali http:// atau https://.")
+SEARCH_INSTRUCTIONS = """\
+Kamu mencari berita atau pengumuman resmi tentang perubahan rute bus Transjakarta.
+
+- Cari dengan kode rutenya. Kalau tidak ketemu, cari dengan nama tempat di ujung rutenya.
+- Pilih halaman yang menjelaskan perubahan itu dan terbit di sekitar waktunya.
+- Dahulukan situs resmi Transjakarta dan Pemprov Jakarta, lalu pilih dari situs yang berbeda-beda.
+- Jangan pilih berita pengalihan sementara karena acara, demo, atau banjir.
+- Kalau tidak ada yang cocok, kosongkan. Jangan mengarang tautan."""
+
+
+class AIError(ReadError):
+    """Masalahnya di OpenAI, jadi berita lain juga tidak akan bisa dibaca."""
+
+
+def ask_ai(article: Article) -> list[Note]:
+    """Minta AI mencatat perubahan di berita."""
+    published = f"Beritanya terbit {article.published}.\n\n" if article.published else ""
+    return ask(Notes, instructions=INSTRUCTIONS, input=(published + article.text)[:MAX_CHARS]).catatan
+
+
+def search_news(question: str) -> list[str]:
+    """Minta AI mencari berita di internet. Tautannya belum tentu benar, jadi harus dibuka dulu."""
+    found = ask(
+        Links,
+        instructions=SEARCH_INSTRUCTIONS,
+        input=question,
+        tools=[{"type": "web_search", "user_location": {
+            "type": "approximate", "country": "ID", "city": "Jakarta", "timezone": "Asia/Jakarta"}}],
+        tool_choice="required",
+        max_tool_calls=MAX_SEARCHES,
+    )
+    links = [clean_url(link) for link in found.tautan if link.startswith("https://")]
+    return list(dict.fromkeys(links))[:MAX_LINKS]
+
+
+def ask[T: BaseModel](answer: type[T], **request) -> T:
+    """Kirim satu permintaan ke OpenAI. Bentuk jawabannya dijamin sesuai kelas yang diminta."""
     try:
-        with urlopen(Request(url, headers={"User-Agent": "KabarRute/1.0"}), timeout=20) as page:
-            soup = BeautifulSoup(page.read(5_000_000), "html.parser")
-    except HTTPError as error:
-        raise ReadError(f"Situs beritanya menolak dibuka (kode {error.code}). "
-                        "Tempel isi beritanya di kotak di bawah.") from error
-    except (URLError, TimeoutError, ValueError) as error:
-        raise ReadError("Tautannya tidak bisa dibuka. Periksa alamatnya, "
-                        "atau tempel isi beritanya di kotak di bawah.") from error
-    for tag in soup(["script", "style", "noscript", "nav", "footer", "form"]):
-        tag.decompose()
-    return soup.get_text("\n", strip=True)
-
-
-def ask_ai(article: str) -> list[Note]:
-    """Minta AI mencatat perubahan di berita. Bentuk jawabannya dijamin sesuai kelas Notes."""
-    try:
-        response = openai.OpenAI(timeout=90).responses.parse(
+        response = openai.OpenAI(timeout=180).responses.parse(
             model=os.environ.get("OPENAI_MODEL") or MODEL,
-            instructions=INSTRUCTIONS,
-            input=article[:MAX_CHARS],
-            text_format=Notes,
+            text_format=answer,
             reasoning={"effort": "low"},
             store=False,
+            **request,
         )
     except openai.AuthenticationError as error:
-        raise ReadError("OpenAI menolak API key-nya. Periksa lagi isinya di file .env.") from error
+        raise AIError("OpenAI menolak API key-nya. Periksa lagi isinya di file .env.") from error
     except openai.RateLimitError as error:
-        raise ReadError("Saldo atau batas pemakaian OpenAI-mu habis. "
-                        "Cek di platform.openai.com, bagian Billing.") from error
+        raise AIError("Saldo atau batas pemakaian OpenAI-mu habis. "
+                      "Cek di platform.openai.com, bagian Billing.") from error
     except openai.APIConnectionError as error:
-        raise ReadError("OpenAI tidak bisa dihubungi. Cek koneksi internetmu.") from error
+        raise AIError("OpenAI tidak bisa dihubungi. Cek koneksi internetmu.") from error
     except openai.APIStatusError as error:
-        raise ReadError(f"OpenAI menolak permintaannya: {error.message}") from error
+        raise AIError(f"OpenAI menolak permintaannya: {error.message}") from error
+    except ValidationError as error:  # jawabannya terpotong
+        raise ReadError("AI tidak memberi jawaban yang bisa dipakai. Coba sekali lagi.") from error
     if response.output_parsed is None:
         raise ReadError("AI tidak memberi jawaban yang bisa dipakai. Coba sekali lagi.")
-    return response.output_parsed.catatan
+    return response.output_parsed
