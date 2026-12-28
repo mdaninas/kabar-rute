@@ -5,15 +5,19 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{% endblock %} | Kabar Rute</title>
   <meta name="description" content="Isi asal dan tujuanmu, lalu lihat rute Transjakarta yang hilang, yang baru, dan cara ke sana sekarang.">
-  <meta name="theme-color" content="#ffd200">
-  <link rel="icon" href="/static/icon.svg">
+  <meta name="theme-color" content="#ffd93d">
+  <link rel="icon" href="/static/logo.svg">
+  <link rel="preload" href="/static/plus-jakarta-sans.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/style.css?v={{ style_version }}">
   {% block head %}{% endblock %}
 </head>
-<body>
-  <header class="band band-search">
+<body class="{% block page %}{% endblock %}">
+  <header>
     <div class="inner">
-      <a class="brand" href="/">Kabar Rute</a>
+      <nav class="top">
+        <a class="brand" href="/"><img src="/static/logo.svg" alt="">Kabar Rute</a>
+        <a href="/riwayat"{% if request.url.path == "/riwayat" %} aria-current="page"{% endif %}>Riwayat</a>
+      </nav>
       {% block intro %}{% endblock %}
       <form class="search" action="/perjalanan" role="search">
         <div class="field">
@@ -34,7 +38,7 @@
   <main>
     {% block main %}{% endblock %}
   </main>
-  <footer class="band band-about">
+  <footer>
     <div class="inner">
       <p>Kabar di sini didapat dengan membandingkan {{ versions }} versi data rute Transjakarta, dari {{ old_date }} sampai {{ new_date }}. Perubahan yang belum ada buktinya tidak ditampilkan.</p>
       <p>Kabar Rute bukan aplikasi resmi Transjakarta.</p>

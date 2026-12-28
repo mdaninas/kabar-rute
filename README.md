@@ -160,4 +160,4 @@ Data rutenya milik Transjakarta dalam format GTFS, diambil dari [Mobility Databa
 
 ZIP yang sudah diunduh disimpan di folder `data`, dengan nama tanggal datanya, seperti `2026-03-14.zip`. Izin menyebarkannya belum jelas, jadi ZIP-nya tidak ikut ke GitHub.
 
-Huruf di halaman web memakai [Overpass](https://github.com/RedHatOfficial/Overpass), lisensinya ada di `app/static/overpass-LICENSE.txt`.
+Huruf di halaman web memakai [Plus Jakarta Sans](https://github.com/tokotype/PlusJakartaSans), lisensinya ada di `app/static/plus-jakarta-sans-LICENSE.txt`.

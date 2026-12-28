@@ -22,6 +22,7 @@ class News:
     replacement_stops_here: bool
     source_url: str
     stops: list = field(default_factory=list)  # halte yang kena, hanya di riwayat semua halte
+    added: bool = False  # rutenya baru lewat, jadi warnanya hijau
 
     @property
     def source_name(self) -> str:
@@ -130,6 +131,7 @@ def to_news(rows: list, routes_here: set[str], history: bool = False, dated: boo
         reason=reason,
         routes=[row for row in rows if row.route_id],
         gone=is_gone(first),
+        added=is_added(first),
         replacement=first.impact["pengganti"],
         replacement_stops_here=(
             not first.impact["rute_pengganti"]
@@ -142,3 +144,8 @@ def to_news(rows: list, routes_here: set[str], history: bool = False, dated: boo
 def is_gone(row) -> bool:
     """Rute musiman tidak dihitung hilang walaupun sedang tidak ada di data."""
     return row.kind == GONE and row.verdict == "real"
+
+
+def is_added(row) -> bool:
+    """Rute musiman juga tidak dihitung baru waktu datanya muncul."""
+    return row.kind == ADDED and row.verdict == "real"

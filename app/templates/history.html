@@ -3,16 +3,12 @@
 {% block title %}Riwayat perubahan rute Transjakarta{% endblock %}
 
 {% block main %}
-<div class="band">
-  <div class="inner">
-    <h1 class="stop-name">Riwayat perubahan</h1>
-    <p>Semua perubahan rute Transjakarta yang ada buktinya, mulai dari yang paling baru.</p>
-  </div>
+<div class="title">
+  <h1 class="stop-name">Riwayat perubahan</h1>
+  <p>Semua perubahan rute Transjakarta yang ada buktinya, mulai dari yang paling baru.</p>
 </div>
 
-<section class="band band-news">
-  <div class="inner">
-    {{ timeline(history, old_date) }}
-  </div>
+<section class="card">
+  {{ timeline(history, old_date, "h2") }}
 </section>
 {% endblock %}

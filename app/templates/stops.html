@@ -1,11 +1,11 @@
-{# Daftar halte dengan kabar dan rutenya. Dipakai di hasil pencarian dan halaman tambah kabar. #}
+{# Daftar halte dengan kabar dan rutenya. Dipakai di halaman depan dan hasil pencarian. #}
 {% macro stop_list(stops) -%}
-<ul class="stops">
+<ul class="card list">
   {% for stop in stops %}
   <li>
     <a href="/halte/{{ stop.place_id }}">{{ stop.name }}</a>
     {% for item in stop.news %}
-    <strong class="tag">{{ item.headline }}</strong>
+    {{ tag(item) }}
     {% endfor %}
     <span>
       {%- if stop.routes %}Dilewati {{ stop.routes | map(attribute="route_id") | join(", ") }}
@@ -14,4 +14,9 @@
   </li>
   {% endfor %}
 </ul>
+{%- endmacro %}
+
+{# Satu kabar yang diringkas: merah untuk yang hilang, hijau untuk yang baru, kuning untuk lainnya #}
+{% macro tag(item) -%}
+<strong class="tag{% if item.gone %} is-gone{% elif item.added %} is-new{% endif %}">{{ item.headline }}</strong>
 {%- endmacro %}

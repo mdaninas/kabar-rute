@@ -1,11 +1,33 @@
 {% extends "base.html" %}
-{% from "stops.html" import stop_list %}
+{% from "stops.html" import stop_list, tag %}
 {% block title %}{% if q %}Hasil untuk “{{ q }}”{% else %}Apa yang berubah di perjalananmu?{% endif %}{% endblock %}
+{% block page %}{% if not q %}is-home{% endif %}{% endblock %}
 
 {% block intro %}
 {% if not q %}
-<h1>Apa yang berubah di perjalananmu?</h1>
-<p>Isi asal dan tujuanmu, lalu lihat rute Transjakarta yang hilang, yang baru, dan cara ke sana sekarang.</p>
+<div class="hero">
+  {# Dulu bisa langsung naik 1N, sekarang naik 1P lalu 9D #}
+  <svg class="art" viewBox="0 0 480 240" aria-hidden="true">
+    <path class="art-old" d="M30 200h360a60 60 0 0 0 60-60V40"/>
+    <g class="art-new">
+      <path pathLength="1" stroke="#d65e62" d="M30 200h65a40 40 0 0 0 40-40 40 40 0 0 1 40-40h65"/>
+      <path pathLength="1" stroke="#66a4a0" d="M240 120h65a40 40 0 0 0 40-40 40 40 0 0 1 40-40h65"/>
+    </g>
+    <g class="art-stops">
+      <circle cx="30" cy="200" r="11"/>
+      <circle cx="240" cy="120" r="11"/>
+      <circle cx="450" cy="40" r="11" fill="#ffd200"/>
+    </g>
+    <g class="art-routes">
+      <circle cx="135" cy="160" r="19" fill="#d65e62"/><text x="135" y="160">1P</text>
+      <circle cx="345" cy="80" r="19" fill="#66a4a0"/><text x="345" y="80" fill="#fff">9D</text>
+      <circle cx="240" cy="200" r="17.5" fill="#fff" stroke="#d65e62"/><text x="240" y="200">1N</text>
+      <path stroke="#d65e62" d="m228 212 4-4m16-16 4-4"/>
+    </g>
+  </svg>
+  <h1>Apa yang berubah di perjalananmu?</h1>
+  <p>Isi asal dan tujuanmu, lalu lihat rute Transjakarta yang hilang, yang baru, dan cara ke sana sekarang.</p>
+</div>
 {% endif %}
 {% endblock %}
 
@@ -17,43 +39,39 @@
 
 {% block main %}
 {% if q %}
-<section class="band">
-  <div class="inner">
-    {% if similar %}
-    <h1>Tidak ada halte bernama “{{ q }}”</h1>
-    <p>{% if results %}Mungkin maksudmu salah satu dari ini:{% else %}Coba ketik sebagian namanya saja, misalnya “tosari”.{% endif %}</p>
-    {% else %}
-    <h1>Hasil untuk “{{ q }}”</h1>
-    {% if total > results | length %}
-    <p>Ada {{ total }} halte yang cocok, ini {{ results | length }} yang pertama. Ketik nama yang lebih lengkap untuk mempersempit.</p>
-    {% endif %}
-    {% endif %}
-    {{ stop_list(results) }}
-  </div>
+<section class="section">
+  {% if similar %}
+  <h1>Tidak ada halte bernama “{{ q }}”</h1>
+  <p>{% if results %}Mungkin maksudmu salah satu dari ini:{% else %}Coba ketik sebagian namanya saja, misalnya “tosari”.{% endif %}</p>
+  {% else %}
+  <h1>Hasil untuk “{{ q }}”</h1>
+  {% if total > results | length %}
+  <p>Ada {{ total }} halte yang cocok, ini {{ results | length }} yang pertama. Ketik nama yang lebih lengkap untuk mempersempit.</p>
+  {% endif %}
+  {% endif %}
+  {% if results %}{{ stop_list(results) }}{% endif %}
 </section>
 {% else %}
-<section class="band">
-  <div class="inner">
+<div class="two">
+  <section class="section">
     <h2>Contoh perjalanan yang berubah</h2>
-    <ul class="stops">
+    <ul class="card list">
       {% for journey, now in examples %}
       <li>
         <a href="{{ journey_url(journey.start.name, journey.end.name) }}">{{ journey.start.name }} ke {{ journey.end.name }}</a>
         {% for item in journey.news %}
-        <strong class="tag">{{ item.headline }}</strong>
+        {{ tag(item) }}
         {% endfor %}
         <span>Sekarang {{ now }}</span>
       </li>
       {% endfor %}
     </ul>
-  </div>
-</section>
-<section class="band">
-  <div class="inner">
+  </section>
+  <section class="section">
     <h2>Contoh halte yang berubah</h2>
     {{ stop_list(results) }}
-    <p class="more"><a href="/riwayat">Lihat semua perubahan sejak {{ old_date }}</a></p>
-  </div>
-</section>
+  </section>
+  <a class="card go" href="/riwayat">Lihat semua perubahan sejak {{ old_date }}</a>
+</div>
 {% endif %}
 {% endblock %}

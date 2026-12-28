@@ -1,4 +1,4 @@
-{# Isi satu kabar, dipakai di pita hitam dan di garis waktu #}
+{# Isi satu kabar, dipakai di kartu kabar dan di garis waktu #}
 {% from "roundel.html" import roundel %}
 {% macro news_text(item, heading) -%}
 {% if item.routes %}
@@ -36,32 +36,22 @@
 {% endif %}
 {%- endmacro %}
 
-{# Satu pita hitam berisi satu kabar. Dipakai di halaman cek perjalanan. #}
-{% macro news_band(item) -%}
-<article class="band band-news">
-  <div class="inner news">
-    {{ news_text(item, "h2") }}
-  </div>
+{# Satu kartu berisi satu kabar. Dipakai di halaman cek perjalanan. #}
+{% macro news_card(item) -%}
+<article class="card news{% if item.gone %} is-gone{% elif item.added %} is-new{% endif %}">
+  {{ news_text(item, "h2") }}
 </article>
 {%- endmacro %}
 
-{% macro no_news(text) -%}
-<div class="band band-news">
-  <div class="inner">
-    <h2>{{ text }}</h2>
-  </div>
-</div>
-{%- endmacro %}
-
 {# Garis waktu dari yang paling baru sampai data yang paling lama #}
-{% macro timeline(moments, start) -%}
+{% macro timeline(moments, start, heading="h3") -%}
 <ol class="timeline">
   {% for moment in moments %}
   <li>
     <p class="when">{{ moment.when }}</p>
     {% for item in moment.news %}
     <article class="news">
-      {{ news_text(item, "h3") }}
+      {{ news_text(item, heading) }}
     </article>
     {% endfor %}
   </li>

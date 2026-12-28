@@ -4,37 +4,35 @@
 {% block title %}{{ name }}{% endblock %}
 
 {% block main %}
-<div class="band">
-  <div class="inner">
-    <h1 class="stop-name">{{ name }}</h1>
-    {% if telegram %}
-    <p class="more"><a href="{{ telegram }}?start={{ dari_id }}">Kabari di Telegram kalau berubah</a></p>
-    {% endif %}
-  </div>
+<div class="title">
+  <h1 class="stop-name">{{ name }}</h1>
+  {% if telegram %}
+  <p><a class="pill bell" href="{{ telegram }}?start={{ dari_id }}">Kabari di Telegram kalau berubah</a></p>
+  {% endif %}
 </div>
 
-<section class="band band-news">
-  <div class="inner">
+<div class="two">
+  <section class="card">
     {% if history %}
     <h2>Riwayat perubahan</h2>
     {{ timeline(history, old_date) }}
     {% else %}
     <h2>Belum ada kabar di halte ini</h2>
-    <p>Dicek dari data {{ old_date }} sampai {{ new_date }}.</p>
+    <p class="lead">Dicek dari data {{ old_date }} sampai {{ new_date }}.</p>
     {% endif %}
     <p class="more"><a href="/riwayat">Lihat riwayat semua halte</a></p>
-  </div>
-</section>
+  </section>
 
-<section class="band">
-  <div class="inner">
+  <section class="card">
     <h2>{% if routes %}Rute yang lewat sini{% else %}Tidak ada rute yang lewat sini{% endif %}</h2>
-    <p>Menurut data {{ new_date }}.</p>
+    <p class="lead">Menurut data {{ new_date }}.</p>
+    {% if routes %}
     <ul class="routes">
       {% for route in routes %}
       <li>{{ roundel(route) }} {{ route.long_name }}</li>
       {% endfor %}
     </ul>
-  </div>
-</section>
+    {% endif %}
+  </section>
+</div>
 {% endblock %}
