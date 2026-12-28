@@ -40,3 +40,22 @@ CREATE TABLE IF NOT EXISTS settings (
     name   text PRIMARY KEY,
     value  text NOT NULL
 );
+
+-- Kabar yang sudah pernah tampil di halaman web, supaya yang baru bisa dikenali
+CREATE TABLE IF NOT EXISTS known_news (
+    place_id  text        NOT NULL,
+    kind      text        NOT NULL,
+    route_id  text        NOT NULL,         -- kosong kalau yang berubah nama haltenya
+    seen_by   date        NOT NULL,         -- versi data yang pertama kali memuat perubahannya
+    found_at  timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (place_id, kind, route_id, seen_by)
+);
+
+-- Halte yang dipilih orang di Telegram
+CREATE TABLE IF NOT EXISTS follows (
+    chat_id      bigint      NOT NULL,
+    place_id     text        NOT NULL,
+    followed_at  timestamptz NOT NULL DEFAULT now(),
+    told_at      timestamptz NOT NULL DEFAULT now(),  -- kabar yang tampil sampai waktu ini sudah dikirim
+    PRIMARY KEY (chat_id, place_id)
+);

@@ -53,3 +53,14 @@ def is_due(conn: psycopg.Connection, name: str, every: timedelta) -> bool:
 
 def set_done(conn: psycopg.Connection, name: str) -> None:
     set_setting(conn, name, datetime.now(UTC).isoformat())
+
+
+def claim(conn: psycopg.Connection, name: str, every: timedelta) -> bool:
+    """Seperti is_due, lalu langsung dicatat. Dari dua yang datang bersamaan, hanya satu yang dapat."""
+    now = datetime.now(UTC)
+    return conn.execute(
+        """INSERT INTO settings (name, value) VALUES (%s, %s)
+           ON CONFLICT (name) DO UPDATE SET value = excluded.value
+           WHERE settings.value::timestamptz <= %s RETURNING name""",
+        [name, now.isoformat(), now - every],
+    ).fetchone() is not None

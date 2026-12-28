@@ -32,5 +32,6 @@ def render(request: Request, template: str, status_code: int = 200, **context):
     state = request.app.state
     context |= {"old_date": say_date(state.old.feed_date), "new_date": say_date(state.new.feed_date),
                 "versions": state.versions, "editor": bool(os.environ.get("OPENAI_API_KEY")),
-                "waiting": getattr(state, "waiting", 0)}
+                "waiting": getattr(state, "waiting", 0),
+                "telegram": state.bot and f"https://t.me/{state.bot}"}
     return templates.TemplateResponse(request, template, context, status_code=status_code)

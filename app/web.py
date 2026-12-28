@@ -13,7 +13,9 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.db import connect, is_due, open_pool, set_done
+from app import bot
+from app.alerts import send_news
+from app.db import claim, connect, get_setting, open_pool
 from app.history import full_history, stop_history
 from app.journey import check_journey, pick_areas, summary
 from app.network import Network
@@ -45,6 +47,7 @@ def remember(conn, state) -> None:
     fresh.before = Network(conn, fresh.old.version_id)
     fresh.now = Network(conn, fresh.new.version_id)
     fresh.examples = list(example_journeys(conn, fresh))
+    fresh.bot = get_setting(conn, "telegram_bot")
     for name, value in vars(fresh).items():
         setattr(state, name, value)
 
@@ -72,6 +75,7 @@ def example_journeys(conn, state):
 app = FastAPI(title="Kabar Rute", lifespan=lifespan, dependencies=[Depends(keep_current)],
               docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
+app.include_router(bot.router)
 
 
 @app.exception_handler(404)
@@ -145,11 +149,12 @@ def history(request: Request):
 
 
 @app.get("/cek-data")
-def check_data():
+def check_data(request: Request):
     """Dipanggil Vercel sekali sehari, lihat vercel.json. Siapa saja bisa membukanya, jadi dibatasi."""
-    found = False
     with connect() as conn:
-        if is_due(conn, "last_data_check", timedelta(hours=1)):
-            set_done(conn, "last_data_check")
-            found = update(conn)
+        due = claim(conn, "last_data_check", timedelta(hours=1))
+        found = due and update(conn)
+    if due:
+        keep_current(request)
+        send_news(request.app.state)
     return JSONResponse({"data_baru": found}, headers={"Cache-Control": "no-store"})

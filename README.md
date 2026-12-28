@@ -6,7 +6,7 @@ Isi asal dan tujuanmu, lalu lihat rute Transjakarta yang hilang, yang baru, dan 
 
 <img src="docs/cek-perjalanan.png" width="700" alt="Dari Blok M ke Tanah Abang. 1N tidak melayani perjalanan ini lagi, jadi sekarang naik 1P lalu 9D.">
 
-Kalau tujuannya dikosongkan, yang dicari haltenya. Halaman tiap halte berisi riwayatnya, yaitu rute yang hilang dan yang baru beserta waktunya, lalu rute yang lewat sekarang. Riwayat semua halte ada di https://kabar-rute.vercel.app/riwayat
+Kalau tujuannya dikosongkan, yang dicari haltenya. Halaman tiap halte berisi riwayatnya, yaitu rute yang hilang dan yang baru beserta waktunya, lalu rute yang lewat sekarang. Dari halaman itu, kamu juga bisa minta dikabari lewat Telegram kalau ada yang berubah. Riwayat semua halte ada di https://kabar-rute.vercel.app/riwayat
 
 <img src="docs/riwayat-halte.png" width="700" alt="Riwayat Halte Tosari 2. 1N tidak lewat sini lagi sejak 1 Juli 2026.">
 
@@ -46,6 +46,7 @@ Bedanya dengan versi laptop:
 - Halaman `/berita` tidak ada, karena memakai saldo OpenAI-mu. Jangan isi `OPENAI_API_KEY` di Vercel.
 - Data rute yang baru dicek sekali sehari, sekitar jam 10 pagi WIB. Di laptop, dicek tiap kali aplikasinya dinyalakan.
 - Kabar yang kamu simpan di laptop baru tampil setelah `data/bukti.csv` masuk ke GitHub.
+- Pemberitahuan lewat Telegram hanya ada di versi online.
 - Halaman yang pernah dibuka disimpan sementara oleh Vercel supaya cepat. Jadi isinya bisa terlambat sampai sehari, dan halaman depan sampai seminggu.
 - Mesin pencari diminta tidak menampilkan situsnya dulu, sampai Transjakarta memberi izin. Pengaturannya `X-Robots-Tag` di `vercel.json`.
 
@@ -54,6 +55,23 @@ Cara memasangnya di akun Vercel yang lain:
 1. Buat proyek dari repo ini di https://vercel.com/new. Pemasangan pertamanya gagal, karena databasenya belum ada.
 2. Di menu Storage, buat database Neon di Washington, D.C. (`iad1`), lalu hubungkan ke proyeknya. Kalau tempatnya lain, ganti juga `regions` di `vercel.json`, supaya aplikasinya tidak jauh dari datanya.
 3. Di menu Deployments, buka yang gagal tadi, lalu tekan Redeploy.
+
+### Pemberitahuan Telegram
+
+Halte dipilih dari tautan di halamannya, atau dengan mengetik namanya di bot. Kalau ada kabar baru di halte itu, pesannya dikirim sekali sehari, sekitar jam 10 pagi WIB.
+
+- Yang dikirim sama seperti di halaman web, yaitu hanya perubahan yang ada buktinya. Jadi kabar yang kamu simpan baru terkirim setelah `data/bukti.csv` masuk ke GitHub.
+- Perubahan yang terjadi lebih dari 30 hari sebelum haltenya dipilih tidak dikirim.
+- Satu orang bisa memilih paling banyak 20 halte. Untuk menghapus salah satu, kirim `/halte` ke bot. Untuk menghapus semuanya, kirim `/berhenti`.
+- Yang disimpan hanya nomor chat dan halte pilihannya. Kalau botnya diblokir, dua-duanya dihapus.
+
+Cara menyalakannya:
+
+1. Di Telegram, buka [@BotFather](https://t.me/BotFather), kirim `/newbot`, lalu ikuti petunjuknya sampai mendapat token.
+2. Di Vercel, buka Settings, lalu Environment Variables. Simpan token itu dengan nama `TELEGRAM_TOKEN`, khusus untuk Production.
+3. Di menu Deployments, tekan Redeploy di yang paling atas. Botnya disambungkan sendiri ke situsnya.
+
+Token itu seperti kata sandi, jadi jangan dikirim ke siapa pun. Kalau bocor, minta yang baru dengan `/revoke` di @BotFather, lalu ulangi langkah 2 dan 3.
 
 ## Cara kerja
 
@@ -76,6 +94,9 @@ Cara memasangnya di akun Vercel yang lain:
 | | `app/inbox.py` | Menyimpan kabar yang lolos pemeriksaan sampai kamu setujui | |
 | 9 | `index.py`, `vercel.json` | Versi online dan pengaturannya | |
 | | `app/laptop.py` | Versi laptop, yaitu halaman yang sama ditambah `/berita` | |
+| 10 | `app/telegram.py` | Menghubungi Telegram, dan menyambungkan botnya ke situs | |
+| | `app/bot.py` | Menjawab pesan di bot: mencari, memilih, dan menghapus halte | |
+| | `app/alerts.py` | Mengirim kabar yang baru ke orang yang memilih haltenya | |
 
 Perubahan yang belum ada buktinya tetap tersimpan di database, tetapi tidak ditampilkan. Bedanya bisa muncul karena data dirapikan, bukan karena rutenya benar-benar berubah.
 

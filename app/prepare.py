@@ -16,6 +16,7 @@ from app.db import connect
 from app.evidence import link_evidence, read_evidence
 from app.feeds import FEEDS, Feed, find_new
 from app.load import load_feed
+from app.telegram import set_up
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -82,6 +83,12 @@ def find_changes(conn: psycopg.Connection) -> None:
     for old, new in pairwise(versions):
         compare(conn, old, new)
     link_evidence(conn, read_evidence())
+    # Dicatat kapan pertama kali tampil, supaya app/alerts.py tahu mana yang baru
+    conn.execute(
+        """INSERT INTO known_news (place_id, kind, route_id, seen_by)
+           SELECT DISTINCT place_id, kind, coalesce(route_id, ''), seen_by
+           FROM place_news WHERE is_latest
+           ON CONFLICT DO NOTHING""")
     conn.execute("ANALYZE")  # supaya PostgreSQL tahu cara tercepat membaca isi yang baru
 
 
@@ -121,4 +128,5 @@ if __name__ == "__main__":
     with connect() as connection:
         prepare(connection)
         update(connection)
+        set_up(connection)
         report(connection)

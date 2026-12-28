@@ -5,7 +5,12 @@
 
 {% block main %}
 <div class="band">
-  <h1 class="inner stop-name">{{ name }}</h1>
+  <div class="inner">
+    <h1 class="stop-name">{{ name }}</h1>
+    {% if telegram %}
+    <p class="more"><a href="{{ telegram }}?start={{ dari_id }}">Kabari di Telegram kalau berubah</a></p>
+    {% endif %}
+  </div>
 </div>
 
 <section class="band band-news">

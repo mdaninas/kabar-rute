@@ -4,6 +4,8 @@ import csv
 import importlib.util
 import io
 import json
+import re
+import shutil
 import subprocess
 import sys
 from datetime import date
@@ -15,10 +17,14 @@ from zipfile import BadZipFile, ZipFile
 import pytest
 from conftest import new_database
 from fastapi.testclient import TestClient
+from test_history import a_row
 from test_web import read
 
 from app import feeds, prepare
+from app.db import get_setting
+from app.evidence import add_evidence, evidence_path
 from app.feeds import FEEDS, HOME, Feed, find_new
+from app.telegram import set_up
 
 ROOT = Path(__file__).parent.parent
 NEW = Feed("202612280107")
@@ -179,3 +185,50 @@ def test_halaman_pemilik_tidak_ada_di_versi_online(online):
 def test_versi_online_tidak_memakai_paket_khusus_laptop():
     code = "import sys; sys.modules |= {'openai': None, 'bs4': None}; import index"
     subprocess.run([sys.executable, "-c", code], cwd=ROOT, check=True)
+
+
+def test_perubahan_di_data_baru_dikabarkan_lewat_telegram(server, recent, telegram, request,
+                                                          monkeypatch, tmp_path):
+    shutil.copy(evidence_path(), tmp_path / "bukti.csv")
+    monkeypatch.setenv("EVIDENCE_PATH", str(tmp_path / "bukti.csv"))
+    add_evidence(a_row("9D", judul="Rute 9D ditutup", berlaku_sejak="2026-12-20"))
+
+    set_up(recent)  # yang terjadi waktu dipasang
+    [hook] = [params for method, params in telegram.sent if method == "setWebhook"]
+    online = request.getfixturevalue("online")
+    stop = "/halte/B05774P"
+    start = re.search(r'https://t\.me/KabarRuteBot\?start=(\w+)"', online.get(stop).text)[1]
+    message = {"text": f"/start {start}", "chat": {"id": 7, "type": "private"}}
+    answer = online.post(hook["url"].removeprefix("https://kabar.test"), json={"message": message},
+                         headers={"X-Telegram-Bot-Api-Secret-Token": hook["secret_token"]})
+    assert answer.status_code == 204
+    recent.execute("UPDATE follows SET followed_at = '2026-12-01'")  # tanggal tesnya bisa kapan saja
+
+    telegram.sent.clear()
+    assert online.get("/cek-data").json() == {"data_baru": True}
+    [(method, params)] = telegram.sent
+    assert method == "sendMessage" and params["chat_id"] == 7
+    assert "9D tidak lewat sini lagi.\nRute 9D ditutup sejak" in params["text"]
+    assert "9D tidak lewat sini lagi" in online.get(stop).text
+
+
+@pytest.mark.parametrize("problem", ["tokennya salah bentuk", "ditolak", "alamatnya tidak ada"])
+def test_situs_tetap_bisa_dipasang_kalau_botnya_bermasalah(recent, telegram, monkeypatch, capsys,
+                                                           problem):
+    set_up(recent)
+    assert get_setting(recent, "telegram_bot") == "KabarRuteBot"
+    capsys.readouterr()
+    if problem == "tokennya salah bentuk":
+        monkeypatch.setenv("TELEGRAM_TOKEN", "rahasia sekali")
+    elif problem == "ditolak":
+        telegram.refused = {None: 401}
+    else:
+        monkeypatch.delenv("VERCEL_PROJECT_PRODUCTION_URL")
+    set_up(recent)
+    printed = capsys.readouterr().out
+    assert "Peringatan" in printed
+    assert "rahasia" not in printed and "123:tes" not in printed
+
+    monkeypatch.delenv("TELEGRAM_TOKEN")
+    set_up(recent)
+    assert get_setting(recent, "telegram_bot") is None  # tautannya ikut hilang dari halaman

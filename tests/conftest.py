@@ -1,20 +1,26 @@
 """Tes memakai database dan salinan bukti.csv sendiri, jadi data aplikasi tidak tersentuh."""
 
+import io
+import json
 import os
 import shutil
 from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
+from urllib.error import HTTPError
 
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
 from psycopg.conninfo import make_conninfo
 
+from app import telegram as telegram_api
 from app.db import connect, database_url
 from app.feeds import FEEDS, Feed
 from app.prepare import prepare
 
 os.environ.pop("OPENAI_API_KEY", None)  # tes tidak boleh memakai saldo OpenAI
+os.environ.pop("TELEGRAM_TOKEN", None)  # atau mengirim pesan sungguhan
 
 
 @pytest.fixture(scope="session")
@@ -64,3 +70,24 @@ def web(database):
 
     with TestClient(app) as client:
         yield client
+
+
+@pytest.fixture
+def telegram(monkeypatch):
+    """Pengganti Telegram. Semua yang diterimanya dicatat di sent."""
+    telegram = SimpleNamespace(sent=[], refused={})  # nomor chat yang ditolak, dan kode penolakannya
+
+    def urlopen(request, timeout):
+        method, params = request.full_url.rpartition("/")[2], json.loads(request.data)
+        code = telegram.refused.get(params.get("chat_id"))
+        if code:
+            answer = {"ok": False, "error_code": code, "description": "Ditolak"}
+            raise HTTPError(request.full_url, code, "", {}, io.BytesIO(json.dumps(answer).encode()))
+        telegram.sent.append((method, params))
+        result = {"username": "KabarRuteBot"} if method == "getMe" else True
+        return io.BytesIO(json.dumps({"ok": True, "result": result}).encode())
+
+    monkeypatch.setenv("TELEGRAM_TOKEN", "123:tes")
+    monkeypatch.setenv("VERCEL_PROJECT_PRODUCTION_URL", "kabar.test")
+    monkeypatch.setattr(telegram_api, "urlopen", urlopen)
+    return telegram

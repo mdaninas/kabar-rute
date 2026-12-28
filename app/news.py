@@ -56,15 +56,19 @@ def routes_at(conn, state, place_ids: list[str]) -> dict[str, list]:
 def news_at(conn, routes: dict[str, list]) -> dict[str, list[News]]:
     """Kabar di tiap halte. Yang hilang lebih dulu, lalu yang paling baru."""
     rows = news_rows(conn, list(routes))
-    result = {}
-    for place_id in routes:
-        here = {route.route_id for route in routes[place_id]}
-        # Tarif rute yang sudah tidak lewat sini tidak perlu disebut
-        rows_here = [row for row in rows if row.place_id == place_id
-                     and (row.kind != "fare_changed" or row.route_id in here)]
-        result[place_id] = [to_news(list(group), here) for _, group in
-                            groupby(rows_here, key=lambda row: (row.event_id, row.kind))]
-    return result
+    return {
+        place_id: news_from([row for row in rows if row.place_id == place_id], routes[place_id])
+        for place_id in routes
+    }
+
+
+def news_from(rows: list, routes: list, **style) -> list[News]:
+    """Perubahan di satu halte, digabung kalau kejadiannya sama."""
+    here = {route.route_id for route in routes}
+    # Tarif rute yang sudah tidak lewat sini tidak perlu disebut
+    rows = [row for row in rows if row.kind != "fare_changed" or row.route_id in here]
+    return [to_news(list(group), here, **style)
+            for _, group in groupby(rows, key=lambda row: (row.event_id, row.kind))]
 
 
 def news_rows(conn, place_ids: list[str] | None = None, history: bool = False) -> list:
@@ -73,7 +77,7 @@ def news_rows(conn, place_ids: list[str] | None = None, history: bool = False) -
     Biasanya hanya yang masih berlaku. Untuk riwayat, yang sudah berubah lagi juga diambil.
     """
     rows = conn.execute(
-        """SELECT n.*, r.color, r.text_color,
+        """SELECT n.*, r.color, r.text_color, k.found_at,
                   EXISTS (SELECT FROM changes c
                           WHERE c.kind = 'route_added' AND c.event_id = n.event_id
                             AND c.route_id = n.route_id AND c.to_version = n.to_version
@@ -82,6 +86,8 @@ def news_rows(conn, place_ids: list[str] | None = None, history: bool = False) -
            LEFT JOIN routes r ON r.route_id = n.route_id
             AND r.version_id = CASE n.kind WHEN 'stop_removed_from_route'
                                            THEN n.from_version ELSE n.to_version END
+           LEFT JOIN known_news k ON k.place_id = n.place_id AND k.kind = n.kind
+            AND k.route_id = coalesce(n.route_id, '') AND k.seen_by = n.seen_by
            WHERE (%(history)s OR n.is_latest)
              AND (%(places)s::text[] IS NULL OR n.place_id = ANY(%(places)s))""",
         {"history": history, "places": place_ids},
@@ -96,13 +102,13 @@ def news_rows(conn, place_ids: list[str] | None = None, history: bool = False) -
     return rows
 
 
-def to_news(rows: list, routes_here: set[str], history: bool = False) -> News:
-    """Susun kalimatnya. Di riwayat, tanggalnya sudah ditulis di garis waktu."""
+def to_news(rows: list, routes_here: set[str], history: bool = False, dated: bool = True) -> News:
+    """Susun kalimatnya. history berarti yang diceritakan kejadiannya, bukan keadaannya sekarang."""
     first = rows[0]
     codes = say_list([row.route_id for row in rows if row.route_id])
     here = first.route_id in routes_here
     reason = first.title
-    if first.effective_date and not history:
+    if first.effective_date and dated:
         reason += f" sejak {say_date(first.effective_date)}"
 
     if (first.is_new_route and here) or (first.verdict == "seasonal" and not history):

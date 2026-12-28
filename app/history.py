@@ -23,7 +23,7 @@ def stop_history(conn, place_id: str, routes: list) -> list[Moment]:
     return timeline(
         news_rows(conn, [place_id], history=True),
         lambda row: (row.event_id, row.kind, row.route_id in here),
-        lambda rows: to_news(rows, here, history=True),
+        lambda rows: to_news(rows, here, history=True, dated=False),
     )
 
 
@@ -31,7 +31,7 @@ def full_history(conn, names: dict[str, str]) -> list[Moment]:
     """Yang pernah berubah di semua halte, satu kabar untuk tiap kejadian."""
 
     def make(rows: list) -> News:
-        news = to_news(rows, set(), history=True)
+        news = to_news(rows, set(), history=True, dated=False)
         news.headline, news.reason = rows[0].title, None
         news.routes = list({route.route_id: route for route in news.routes}.values())
         news.gone = all(map(is_gone, rows))
