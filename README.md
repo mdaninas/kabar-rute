@@ -1,163 +1,212 @@
 # Kabar Rute
 
-Isi asal dan tujuanmu, lalu lihat rute Transjakarta yang hilang, yang baru, dan cara ke sana sekarang.
+Kabar Rute ("route news" in Indonesian) helps riders of Transjakarta, Jakarta's public bus network, keep up with route changes. Enter an origin and a destination to see which routes no longer serve the trip, which ones are new, and how to get there now.
 
-**Coba di https://kabar-rute.vercel.app**
+**Live site:** https://kabar-rute.vercel.app (in Indonesian)
 
-<img src="docs/cek-perjalanan.png" width="700" alt="Dari Blok M ke Tanah Abang. 1N tidak melayani perjalanan ini lagi, jadi sekarang naik 1P lalu 9D.">
+<img src="docs/cek-perjalanan.png" width="700" alt="Trip page for Blok M to Tanah Abang. It says that route 1N no longer serves the trip and shows two ways to get there now.">
 
-Kalau tujuannya dikosongkan, yang dicari haltenya. Halaman tiap halte berisi riwayatnya, yaitu rute yang hilang dan yang baru beserta waktunya, lalu rute yang lewat sekarang. Dari halaman itu, kamu juga bisa minta dikabari lewat Telegram kalau ada yang berubah. Riwayat semua halte ada di https://kabar-rute.vercel.app/riwayat
+*Blok M to Tanah Abang. Route 1N was discontinued on July 1, 2026, so the page suggests taking 1P and then 9D.*
 
-<img src="docs/riwayat-halte.png" width="700" alt="Riwayat Halte Tosari 2. 1N tidak lewat sini lagi sejak 1 Juli 2026.">
+Kabar Rute is an independent project, not an official Transjakarta app.
 
-Kabar Rute bukan aplikasi resmi Transjakarta.
+## Features
 
-## Menjalankan di laptop
+- **Trip check.** Looks up a trip in the oldest and the newest route data, then shows what has changed and which buses to take now.
+- **Stop history.** If the destination is left empty, the app searches for stops by name. Each stop has a page showing which routes were removed or added and when, followed by the routes that serve it now. There is also a [history of all stops](https://kabar-rute.vercel.app/riwayat).
+- **Telegram alerts.** Riders can choose a stop and get a message when its routes change.
+- **Changes backed by evidence.** The app finds changes by comparing versions of the route data, but shows a change only when a published source confirms it. Every change links to its source.
+- **AI-assisted research.** In the local version, AI searches for and reads news about changes that have no evidence yet. Riders see its findings only after they pass automatic checks and are approved by hand.
 
-1. Buka Docker Desktop dan tunggu sampai siap.
-2. Klik dua kali `jalankan.bat`. Kalau sudah siap, halamannya terbuka sendiri di browser: http://localhost:8010
+<img src="docs/riwayat-halte.png" width="700" alt="Page for the Tosari 2 stop, with its history on the left and the five routes that serve it now on the right.">
 
-Yang pertama kali lebih lama, karena Docker mengunduh Python dan PostgreSQL dulu, lalu aplikasinya mengunduh data rute. Untuk berhenti, tekan tombol stop di baris `kabar-rute` di Docker Desktop.
+*History of the Tosari 2 stop. Route 1N has not served it since July 1, 2026.*
 
-Tanpa `jalankan.bat`, perintahnya `docker compose up --build`. Kalau port 8010 sudah dipakai, ganti semua angka 8010 di `compose.yaml` dan `jalankan.bat`.
+## Built with
 
-### Mengaktifkan AI
+| Part | Technology |
+|---|---|
+| Web app | Python 3.13, FastAPI, Jinja2 |
+| Database | PostgreSQL, accessed with psycopg 3 |
+| News research | OpenAI API, Beautiful Soup |
+| Alerts | Telegram Bot API |
+| Hosting | Vercel, Neon |
+| Local setup and tests | Docker Compose, pytest |
 
-AI dipakai untuk mencari berita, membacanya, dan mencatat perubahan rutenya. Tanpa AI, halaman untuk penumpang tetap jalan.
+The pages for riders are rendered on the server and contain no JavaScript.
 
-1. Di folder ini, buat file bernama `.env` yang isinya satu baris: `OPENAI_API_KEY=` disambung API key OpenAI-mu, tanpa spasi. Kalau memakai Notepad, pilih "All files" saat menyimpan supaya namanya tidak menjadi `.env.txt`.
-2. Klik dua kali `jalankan.bat` lagi.
-3. Buka http://localhost:8010/berita
+## Running locally
 
-File `.env` tidak ikut ke GitHub. Jangan kirim isinya ke siapa pun.
+You need [Docker Desktop](https://www.docker.com/products/docker-desktop/), or another Docker installation that includes Compose.
 
-### Tes
+1. Clone this repository:
 
-```
+   ```sh
+   git clone https://github.com/mdaninas/kabar-rute.git
+   cd kabar-rute
+   ```
+
+2. Start Docker and wait until it is ready.
+3. Start the app:
+   - On Windows, double-click `jalankan.bat`. The site opens in your browser when it is ready.
+   - On other systems, or from a terminal, run `docker compose up --build`. When the terminal shows "Siap" (*Ready*), open http://localhost:8010.
+
+The first start takes longer, because Docker downloads Python and PostgreSQL and the app then downloads the route data. To stop the app, press the stop button next to `kabar-rute` in Docker Desktop, or run `docker compose stop`.
+
+If port 8010 is already in use, replace every `8010` in `compose.yaml` and `jalankan.bat` with another port.
+
+### Enabling AI
+
+AI is used to find news articles, read them, and record the route changes they report. The pages for riders work without it.
+
+1. In the project folder, create a file named `.env` that contains your OpenAI API key:
+
+   ```dotenv
+   OPENAI_API_KEY=your-key
+   ```
+
+   In Notepad, choose "All files" when saving, so that the file is not named `.env.txt`.
+
+2. Start the app again with `jalankan.bat` or `docker compose up --build`.
+3. Open http://localhost:8010/berita, the news research page. [Adding evidence](#adding-evidence) explains how to use it.
+
+The `.env` file is ignored by Git. Do not share its contents with anyone. The default model is `gpt-6-luna`. To use another one, set `OPENAI_MODEL` in the same file.
+
+### Running the tests
+
+```sh
 docker compose run --rm web python -m pytest
 ```
 
-## Versi online
+The tests use their own databases and never contact OpenAI or Telegram.
 
-Semua yang masuk ke branch `main` di GitHub dipasang otomatis oleh [Vercel](https://vercel.com). Datanya disimpan di [Neon](https://neon.com), yaitu PostgreSQL yang dihubungkan lewat menu Storage di Vercel. Dua-duanya memakai paket gratis.
+## Deployment
 
-Bedanya dengan versi laptop:
+[Vercel](https://vercel.com) automatically deploys every push to the `main` branch. The data is stored in [Neon](https://neon.com), a PostgreSQL service that is connected through the Storage menu in Vercel. The live site uses the free plan of both.
 
-- Halaman `/berita` tidak ada, karena memakai saldo OpenAI-mu. Jangan isi `OPENAI_API_KEY` di Vercel.
-- Data rute yang baru dicek sekali sehari, sekitar jam 10 pagi WIB. Di laptop, dicek tiap kali aplikasinya dinyalakan.
-- Kabar yang kamu simpan di laptop baru tampil setelah `data/bukti.csv` masuk ke GitHub.
-- Pemberitahuan lewat Telegram hanya ada di versi online.
-- Halaman yang pernah dibuka disimpan sementara oleh Vercel supaya cepat. Jadi isinya bisa terlambat sampai sehari, dan halaman depan sampai seminggu.
-- Mesin pencari diminta tidak menampilkan situsnya dulu, sampai Transjakarta memberi izin. Pengaturannya `X-Robots-Tag` di `vercel.json`.
+The online version differs from the local one:
 
-Cara memasangnya di akun Vercel yang lain:
+- The news research page, `/berita`, is not available, because it spends your OpenAI credit. Do not set `OPENAI_API_KEY` in Vercel.
+- New route data is checked once a day, at around 10:00 a.m. Jakarta time (UTC+7). The local version checks every time it starts.
+- Evidence saved locally appears online only after `data/bukti.csv` is pushed to GitHub.
+- Telegram alerts are available only online.
+- Vercel caches the pages it serves to keep the site fast. A page can therefore be up to a day out of date, and the home page up to a week.
+- Search engines are asked not to list the site until Transjakarta has given permission to use its data. The setting is `X-Robots-Tag` in `vercel.json`.
 
-1. Buat proyek dari repo ini di https://vercel.com/new. Pemasangan pertamanya gagal, karena databasenya belum ada.
-2. Di menu Storage, buat database Neon di Washington, D.C. (`iad1`), lalu hubungkan ke proyeknya. Kalau tempatnya lain, ganti juga `regions` di `vercel.json`, supaya aplikasinya tidak jauh dari datanya.
-3. Di menu Deployments, buka yang gagal tadi, lalu tekan Redeploy.
+To deploy the app to another Vercel account:
 
-### Pemberitahuan Telegram
+1. Create a project from this repository, or from your fork of it, at https://vercel.com/new. The first deployment fails because there is no database yet.
+2. In the Storage menu, create a Neon database in Washington, D.C. (`iad1`) and connect it to the project. If you choose another region, change `regions` in `vercel.json` to match, so that the app runs close to its data.
+3. In the Deployments menu, open the failed deployment and select Redeploy.
 
-Halte dipilih dari tautan di halamannya, atau dengan mengetik namanya di bot. Kalau ada kabar baru di halte itu, pesannya dikirim sekali sehari, sekitar jam 10 pagi WIB.
+### Telegram alerts
 
-- Yang dikirim sama seperti di halaman web, yaitu hanya perubahan yang ada buktinya. Jadi kabar yang kamu simpan baru terkirim setelah `data/bukti.csv` masuk ke GitHub.
-- Perubahan yang terjadi lebih dari 30 hari sebelum haltenya dipilih tidak dikirim.
-- Satu orang bisa memilih paling banyak 20 halte. Untuk menghapus salah satu, kirim `/halte` ke bot. Untuk menghapus semuanya, kirim `/berhenti`.
-- Yang disimpan hanya nomor chat dan halte pilihannya. Kalau botnya diblokir, dua-duanya dihapus.
+Riders choose a stop through the link on its page, or by sending its name to the bot. New changes at their stops are sent once a day, at around 10:00 a.m. Jakarta time.
 
-Cara menyalakannya:
+- The bot sends the same changes that the website shows, which are only those backed by evidence. Changes that you confirm locally are therefore sent only after `data/bukti.csv` is pushed to GitHub.
+- Changes that happened more than 30 days before the rider chose the stop are not sent.
+- Each rider can choose up to 20 stops. Sending `/halte` to the bot lists the chosen stops and lets the rider remove any of them. Sending `/berhenti` removes them all.
+- The app stores only the rider's chat ID, the chosen stops, and the times it needs to decide which changes to send. All of this is deleted if the rider blocks the bot.
 
-1. Di Telegram, buka [@BotFather](https://t.me/BotFather), kirim `/newbot`, lalu ikuti petunjuknya sampai mendapat token.
-2. Di Vercel, buka Settings, lalu Environment Variables. Simpan token itu dengan nama `TELEGRAM_TOKEN`, khusus untuk Production.
-3. Di menu Deployments, tekan Redeploy di yang paling atas. Botnya disambungkan sendiri ke situsnya.
+To turn the alerts on:
 
-Token itu seperti kata sandi, jadi jangan dikirim ke siapa pun. Kalau bocor, minta yang baru dengan `/revoke` di @BotFather, lalu ulangi langkah 2 dan 3.
+1. In Telegram, open [BotFather](https://t.me/BotFather), send `/newbot`, and follow the instructions until you receive a token.
+2. In Vercel, open Settings, then Environment Variables. Save the token as `TELEGRAM_TOKEN`, for Production only.
+3. In the Deployments menu, select Redeploy on the latest deployment. The app then connects the bot to the site automatically.
 
-## Cara kerja
+The token works like a password, so never share it. If it leaks, send `/revoke` to BotFather to get a new one, then repeat steps 2 and 3.
 
-| Tahap | File | Yang dikerjakan | Hasil |
-|---|---|---|---|
-| 1 | `app/feeds.py` | Mengunduh data rute, dan mencari versi yang lebih baru | 10 versi, dari 14 Maret sampai 21 November 2026 |
-| | `app/load.py` | Memasukkannya ke PostgreSQL | |
-| 2 | `app/compare.py` | Mencari beda tiap dua versi yang berurutan | 1.711 perubahan |
-| 3 | `app/evidence.py` | Mencocokkannya dengan bukti di `data/bukti.csv` | 310 halte punya kabar per 25 Desember 2026 |
-| 4 | `app/web.py`, `app/news.py` | Menampilkan kabarnya di halaman web | |
-| 5 | `app/article.py` | Membuka halaman berita, mengambil teks dan tanggal terbitnya | |
-| | `app/reader.py` | AI membaca berita dan mencatat perubahannya | |
-| | `app/checker.py` | Memeriksa catatan AI, menolak yang tidak cocok | |
-| | `app/editor.py` | Halaman untuk mencari berita dan menyetujui kabarnya | |
-| 6 | `app/places.py` | Mencari halte dari nama yang diketik, juga kalau disingkat atau salah ketik | |
-| | `app/network.py` | Mencari bus dari satu tempat ke tempat lain, paling banyak tiga kali pindah | |
-| | `app/journey.py` | Membandingkan perjalanannya di data lama dan baru, lalu mencocokkannya dengan bukti | |
-| 7 | `app/history.py` | Menyusun riwayat tiap halte dan riwayat semua halte menurut waktunya | |
-| 8 | `app/finder.py` | Mencari berita untuk rute yang berubah tetapi belum ada buktinya | 130 rute perlu dicari per 28 Desember 2026 |
-| | `app/inbox.py` | Menyimpan kabar yang lolos pemeriksaan sampai kamu setujui | |
-| 9 | `index.py`, `vercel.json` | Versi online dan pengaturannya | |
-| | `app/laptop.py` | Versi laptop, yaitu halaman yang sama ditambah `/berita` | |
-| 10 | `app/telegram.py` | Menghubungi Telegram, dan menyambungkan botnya ke situs | |
-| | `app/bot.py` | Menjawab pesan di bot: mencari, memilih, dan menghapus halte | |
-| | `app/alerts.py` | Mengirim kabar yang baru ke orang yang memilih haltenya | |
+## How it works
 
-Perubahan yang belum ada buktinya tetap tersimpan di database, tetapi tidak ditampilkan. Bedanya bisa muncul karena data dirapikan, bukan karena rutenya benar-benar berubah.
+The app loads successive versions of Transjakarta's route data, compares each version with the next, and matches the differences with the evidence in `data/bukti.csv`. Changes without evidence stay in the database but are not shown, because a difference can come from a cleanup of the data rather than a real change in service.
 
-### Cara cek perjalanan memilih jalur
+As of December 28, 2026, the app covers 10 versions of the data, from March 14 to November 21, 2026, and has found 1,711 changes between them. At 310 stops, at least one change is backed by evidence, while 130 routes still have routing changes without it.
 
-- Halte lain dalam 300 meter ikut dihitung, atau 500 meter untuk sesama halte busway. Kalau nama haltenya beda dari yang diketik, jaraknya ditulis.
-- Rute yang langsung didahulukan. Kalau tidak ada, dicari jalur dengan pindah bus. Pindah lagi hanya disarankan kalau jalurnya jauh lebih pendek.
-- Pengganti yang disebut di berita ditaruh paling atas, asal tidak terlalu memutar.
-- Rute yang hanya jalan pada jam atau hari tertentu diberi keterangan. Royaltrans dan Bus Wisata tidak disarankan untuk pindah bus.
-- Lama perjalanan tidak ditampilkan, karena waktu tempuh di data rutenya bukan waktu yang sebenarnya.
+| Stage | File | Purpose |
+|---|---|---|
+| 1 | `app/feeds.py` | Downloads the route data and looks for newer versions |
+| | `app/load.py` | Loads the data into PostgreSQL |
+| 2 | `app/compare.py` | Finds the differences between each version and the next |
+| 3 | `app/evidence.py` | Matches the changes with the evidence in `data/bukti.csv` |
+| 4 | `app/web.py`, `app/news.py` | Show the changes on the website |
+| 5 | `app/article.py` | Opens a news article and extracts its text and publication date |
+| | `app/reader.py` | Uses AI to read the article and record the changes it reports |
+| | `app/checker.py` | Checks what the AI recorded and rejects anything that does not match |
+| | `app/editor.py` | Provides the page for finding articles and approving what AI found |
+| 6 | `app/places.py` | Finds stops by name, including abbreviated and misspelled names |
+| | `app/network.py` | Finds buses from one place to another, with up to three transfers |
+| | `app/journey.py` | Compares the trip in the old and the new data, then matches it with the evidence |
+| 7 | `app/history.py` | Builds the timelines for each stop and for all stops |
+| 8 | `app/finder.py` | Searches for news about changed routes that have no evidence yet |
+| | `app/inbox.py` | Stores findings that passed the checks until you approve them |
+| 9 | `index.py`, `vercel.json` | Entry point and settings of the online version |
+| | `app/laptop.py` | Entry point of the local version, which adds the `/berita` page |
+| 10 | `app/telegram.py` | Communicates with Telegram and connects the bot to the site |
+| | `app/bot.py` | Answers messages to the bot: finding, choosing, and removing stops |
+| | `app/alerts.py` | Sends new changes to the riders who chose the affected stops |
 
-### Cara riwayat menentukan waktunya
+The comments in the code are in Indonesian and refer to these stages as *Tahap*.
 
-- Kalau beritanya menyebut tanggal, tanggal itu yang dipakai.
-- Kalau tidak, waktunya diambil dari dua versi data yang mengapitnya, misalnya "Antara 28 Juli dan 31 Oktober 2026".
-- Satu rute bisa berubah beberapa kali, sedangkan satu berita hanya tentang satu kejadian. Jadi buktinya hanya dipakai untuk perubahan yang waktunya paling dekat.
-- Rute yang pernah hilang lalu ada lagi, atau sebaliknya, ditulis dengan kata "sempat".
+### How the trip check chooses a route
 
-## Menambah kabar
+- The app also considers other stops within 300 meters, or within 500 meters between two BRT stations. If a stop's name differs from the one entered, its distance is shown.
+- Direct routes come first. Trips with transfers are added when there is no direct route, or when the direct ones run only at certain times. An extra transfer is suggested only if it makes the trip much shorter.
+- Replacement routes named in the news are listed first, unless they are too much of a detour.
+- Routes that run only at certain times or on certain days are labeled. Royaltrans, which must be booked in advance, and Bus Wisata, the sightseeing buses, are not suggested for trips with transfers.
+- Travel times are not shown, because the times in the route data are not actual running times.
 
-Buka http://localhost:8010/berita. Beritanya bisa didapat dengan dua cara, dan dua-duanya memakai saldo OpenAI-mu:
+### How the history dates a change
 
-- **Dicari sendiri.** Tekan "Cari sekarang". AI mencari berita untuk 10 rute yang berubah di data tetapi belum ada buktinya. Biayanya paling banyak sekitar 30 sen dolar. Kalau "Cari sendiri tiap hari" ditekan, pencariannya jalan sekali sehari selama aplikasinya menyala. Bawaannya mati.
-- **Ditempel sendiri.** Tempel tautan beritanya, lalu tekan "Baca beritanya".
+- If the source gives a date, that date is used.
+- Otherwise, the history gives the period between the two data versions around the change, for example "Between July 28 and October 31, 2026".
+- A route can change several times, while an article covers only one event. Evidence is therefore matched only with the change closest to it in time.
+- Routes that disappeared and later came back, or the other way around, are described with the Indonesian word *sempat* ("for a while").
 
-AI mencatat rute, tanggal, pengganti, dan halte yang disebut. Setelah itu program memeriksa:
+## Adding evidence
 
-- kutipannya benar-benar ada di berita
-- rute dan perubahannya memang ada di data, dan belum tercatat
-- kalau menurut berita dibuka, di data ada yang bertambah. Kalau ditutup, di data ada yang hilang
-- halte yang disebut berita memang berubah di data
-- tanggal, rute pengganti, dan semua angka di judul tertulis di berita
-- tanggalnya di dalam rentang data, dan tidak lebih dari 60 hari dari waktu perubahannya di data
-- tanggalnya tidak lebih dari 90 hari sesudah beritanya terbit
+Open http://localhost:8010/berita. There are two ways to provide an article, and both use your OpenAI credit:
 
-Kabar yang lolos menunggu di halaman itu. Kamu bisa melihat tulisan yang akan dibaca penumpang dan haltenya, lalu menekan "Simpan kabar ini" atau "Buang". Yang disimpan masuk ke `data/bukti.csv`. Kalau ada satu saja yang tidak cocok, kabarnya tidak bisa disimpan dan alasannya ditampilkan.
+- **Search for it.** Select "Cari sekarang" (*Search now*). AI then looks for news about 10 routes that changed in the data but have no evidence yet, at a cost of about US$0.30 at most. To repeat the search once a day while the app is running, select "Cari sendiri tiap hari" (*Search every day*). This is off by default.
+- **Paste it.** Paste the link to an article, then select "Baca beritanya" (*Read the article*).
 
-Tiap rute dicari sekali saja, kecuali kalau berubah lagi di data yang lebih baru.
+AI records the route, date, replacement, and stops named in the article, along with a supporting quote. The app then checks that:
 
-Situs yang melarang isinya dibaca AI tidak dibaca. Per 28 Desember 2026, contohnya Kompas dan ANTARA. Larangannya dilihat dari `robots.txt` dan dari tulisan di halaman beritanya. Berita yang sama biasanya ada di situs lain.
+- the quote really appears in the article
+- the route exists in the data, along with a change that has not been recorded yet
+- an opening in the article matches an addition in the data, and a closure matches a removal
+- the stops named in the article also changed in the data
+- the date, the replacement routes, and every number in the title are written in the article
+- the date falls within the period covered by the data, and no more than 60 days from the change in the data
+- the date is no more than 90 days after the article was published
 
-`bukti.csv` juga bisa diisi sendiri. Pakai editor teks seperti VS Code, bukan Excel, karena Excel bisa mengubah format tanggalnya. Setelah itu klik dua kali `jalankan.bat` lagi.
+Findings that pass every check wait for your approval on the same page. You can see the text that riders will read and the stops where it will appear, then select "Simpan kabar ini" (*Save*) or "Buang" (*Discard*). Saved findings are added to `data/bukti.csv`. If even one check fails, the finding cannot be saved, and the page shows why.
 
-| Kolom | Isi |
+Each route is searched only once, unless it changes again in newer data.
+
+Websites that do not allow AI to read their content are skipped. As of December 28, 2026, examples include Kompas and ANTARA. The app looks for such restrictions in `robots.txt` and in the text of the article page. The same story is usually available on another website.
+
+### Editing the evidence file
+
+You can also edit `data/bukti.csv` yourself. Use a text editor such as VS Code rather than Excel, which can change the date format. Then run `jalankan.bat` again, or `docker compose restart web`.
+
+| Column | Content |
 |---|---|
-| `jenis_objek` | `rute` atau `halte` |
-| `objek_id` | Kode rute seperti `1N`, atau ID halte seperti `B05774P`. ID halte terlihat di alamat halamannya |
-| `tentang` | Isi beritanya: `jalur`, `nama`, atau `tarif` |
-| `hanya_halte` | ID halte yang disebut di berita, dipisah spasi. Kosongkan kalau berlaku untuk seluruh rute |
-| `judul` | Penjelasan singkat yang tampil di halaman |
-| `verdict` | `real` dan `seasonal` tampil. `late_data`, `name_only`, dan `data_fix` tidak tampil |
-| `berlaku_sejak` | Tanggal seperti `2026-07-01`. Boleh kosong |
-| `versi_data` | Tanggal versi data yang pertama kali memuat perubahannya, seperti `2026-07-28`. Kalau kosong, dipilih yang paling dekat dengan `berlaku_sejak`, atau yang paling baru kalau itu juga kosong |
-| `pengganti` | Rute atau halte pengganti, ditulis untuk dibaca penumpang. Boleh kosong |
-| `rute_pengganti` | Kode rute penggantinya, dipisah spasi. Dipakai untuk mengecek apakah penggantinya lewat di halte itu |
-| `sumber_url` | Tautan berita atau pengumuman |
+| `jenis_objek` | `rute` (route) or `halte` (stop) |
+| `objek_id` | Route code such as `1N`, or stop ID such as `B05774P`. The stop ID appears in the address of the stop's page |
+| `tentang` | What the source is about: `jalur` (where a route runs, including openings and closures), `nama` (name), or `tarif` (fare) |
+| `hanya_halte` | IDs of the stops named in the source, separated by spaces. Leave empty if the change applies to the whole route |
+| `judul` | Short explanation shown on the page |
+| `verdict` | Shown to riders: `real` (an actual change) and `seasonal` (a route that runs only at certain times of the year). Not shown: `late_data` (an old change that reached the data late), `name_only` (only the spelling of a name changed), and `data_fix` (a change in the data only) |
+| `berlaku_sejak` | Date the change took effect, such as `2026-07-01`. Optional |
+| `versi_data` | Date of the first data version that contains the change, such as `2026-07-28`. If empty, the version closest to `berlaku_sejak` is used, or the newest one if that is empty too |
+| `pengganti` | Replacement route or stop, written for riders. Optional |
+| `rute_pengganti` | Codes of the replacement routes, separated by spaces. Used to check whether a replacement serves the stop |
+| `sumber_url` | Link to the article or announcement |
 
-## Sumber data
+## Data and credits
 
-Data rutenya milik Transjakarta dalam format GTFS, diambil dari [Mobility Database](https://mobilitydatabase.org/feeds/gtfs/mdb-1909) yang menyimpan semua versinya. Sepuluh versi pertama tercatat di `app/feeds.py`, dan yang lebih baru dicari sendiri. Makin banyak versinya, makin tepat waktu di riwayatnya. Versi baru yang isinya berkurang lebih dari seperlima ditolak, karena mungkin tidak lengkap.
+The route data belongs to Transjakarta and is in [GTFS](https://gtfs.org) format. The app downloads it from [Mobility Database](https://mobilitydatabase.org/feeds/gtfs/mdb-1909), which keeps every version. The first ten versions are listed in `app/feeds.py`, and newer ones are found automatically. The more versions there are, the more precise the dates in the history. A new version is rejected if its content shrinks by more than a fifth, because it may be incomplete.
 
-ZIP yang sudah diunduh disimpan di folder `data`, dengan nama tanggal datanya, seperti `2026-03-14.zip`. Izin menyebarkannya belum jelas, jadi ZIP-nya tidak ikut ke GitHub.
+Downloaded ZIP files are kept in the `data` folder and named after the date of the data, such as `2026-03-14.zip`. They are not included in this repository, because it is unclear whether they may be redistributed.
 
-Huruf di halaman web memakai [Plus Jakarta Sans](https://github.com/tokotype/PlusJakartaSans), lisensinya ada di `app/static/plus-jakarta-sans-LICENSE.txt`.
+The website uses the [Plus Jakarta Sans](https://github.com/tokotype/PlusJakartaSans) typeface. Its license is in `app/static/plus-jakarta-sans-LICENSE.txt`.
