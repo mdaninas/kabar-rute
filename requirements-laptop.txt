@@ -1,0 +1,9 @@
+-r requirements.txt
+
+# AI membaca berita
+openai==3.76.1
+beautifulsoup4==4.15.0
+
+# untuk tes
+pytest==9.2.0
+httpx2==2.18.2

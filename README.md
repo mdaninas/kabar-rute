@@ -1,23 +1,23 @@
 # Kabar Rute
 
-Isi asal dan tujuanmu, lalu lihat rute Transjakarta yang hilang, yang baru, dan cara ke sana sekarang. Contohnya dari Blok M ke Tanah Abang:
+Isi asal dan tujuanmu, lalu lihat rute Transjakarta yang hilang, yang baru, dan cara ke sana sekarang.
 
-> **1N tidak melayani perjalanan ini lagi**
-> Rute 1N ditutup sejak 1 Juli 2026.
->
-> **Cara ke sana sekarang**
-> Naik 1P di Blok M Jalur 2, turun di Benhil 3. Lalu naik 9D di Benhil 3, turun di Explorer Tanah Abang.
+**Coba di https://kabar-rute.vercel.app**
 
-Kalau tujuannya dikosongkan, yang dicari haltenya. Halaman tiap halte berisi riwayatnya, yaitu rute yang hilang dan yang baru beserta waktunya, lalu rute yang lewat sekarang. Riwayat semua halte ada di http://localhost:8010/riwayat
+<img src="docs/cek-perjalanan.png" width="700" alt="Dari Blok M ke Tanah Abang. 1N tidak melayani perjalanan ini lagi, jadi sekarang naik 1P lalu 9D.">
+
+Kalau tujuannya dikosongkan, yang dicari haltenya. Halaman tiap halte berisi riwayatnya, yaitu rute yang hilang dan yang baru beserta waktunya, lalu rute yang lewat sekarang. Riwayat semua halte ada di https://kabar-rute.vercel.app/riwayat
+
+<img src="docs/riwayat-halte.png" width="700" alt="Riwayat Halte Tosari 2. 1N tidak lewat sini lagi sejak 1 Juli 2026.">
 
 Kabar Rute bukan aplikasi resmi Transjakarta.
 
-## Menjalankan
+## Menjalankan di laptop
 
 1. Buka Docker Desktop dan tunggu sampai siap.
 2. Klik dua kali `jalankan.bat`. Kalau sudah siap, halamannya terbuka sendiri di browser: http://localhost:8010
 
-Yang pertama kali lebih lama, karena Docker mengunduh Python dan PostgreSQL dulu. Untuk berhenti, tekan tombol stop di baris `kabar-rute` di Docker Desktop.
+Yang pertama kali lebih lama, karena Docker mengunduh Python dan PostgreSQL dulu, lalu aplikasinya mengunduh data rute. Untuk berhenti, tekan tombol stop di baris `kabar-rute` di Docker Desktop.
 
 Tanpa `jalankan.bat`, perintahnya `docker compose up --build`. Kalau port 8010 sudah dipakai, ganti semua angka 8010 di `compose.yaml` dan `jalankan.bat`.
 
@@ -37,11 +37,30 @@ File `.env` tidak ikut ke GitHub. Jangan kirim isinya ke siapa pun.
 docker compose run --rm web python -m pytest
 ```
 
+## Versi online
+
+Semua yang masuk ke branch `main` di GitHub dipasang otomatis oleh [Vercel](https://vercel.com). Datanya disimpan di [Neon](https://neon.com), yaitu PostgreSQL yang dihubungkan lewat menu Storage di Vercel. Dua-duanya memakai paket gratis.
+
+Bedanya dengan versi laptop:
+
+- Halaman `/berita` tidak ada, karena memakai saldo OpenAI-mu. Jangan isi `OPENAI_API_KEY` di Vercel.
+- Data rute yang baru dicek sekali sehari, sekitar jam 10 pagi WIB. Di laptop, dicek tiap kali aplikasinya dinyalakan.
+- Kabar yang kamu simpan di laptop baru tampil setelah `data/bukti.csv` masuk ke GitHub.
+- Halaman yang pernah dibuka disimpan sementara oleh Vercel supaya cepat. Jadi isinya bisa terlambat sampai sehari, dan halaman depan sampai seminggu.
+- Mesin pencari diminta tidak menampilkan situsnya dulu, sampai Transjakarta memberi izin. Pengaturannya `X-Robots-Tag` di `vercel.json`.
+
+Cara memasangnya di akun Vercel yang lain:
+
+1. Buat proyek dari repo ini di https://vercel.com/new. Pemasangan pertamanya gagal, karena databasenya belum ada.
+2. Di menu Storage, buat database Neon di Washington, D.C. (`iad1`), lalu hubungkan ke proyeknya. Kalau tempatnya lain, ganti juga `regions` di `vercel.json`, supaya aplikasinya tidak jauh dari datanya.
+3. Di menu Deployments, buka yang gagal tadi, lalu tekan Redeploy.
+
 ## Cara kerja
 
 | Tahap | File | Yang dikerjakan | Hasil |
 |---|---|---|---|
-| 1 | `app/load.py` | Memasukkan semua versi data rute ke PostgreSQL | 10 versi, dari 14 Maret sampai 21 November 2026 |
+| 1 | `app/feeds.py` | Mengunduh data rute, dan mencari versi yang lebih baru | 10 versi, dari 14 Maret sampai 21 November 2026 |
+| | `app/load.py` | Memasukkannya ke PostgreSQL | |
 | 2 | `app/compare.py` | Mencari beda tiap dua versi yang berurutan | 1.711 perubahan |
 | 3 | `app/evidence.py` | Mencocokkannya dengan bukti di `data/bukti.csv` | 310 halte punya kabar per 25 Desember 2026 |
 | 4 | `app/web.py`, `app/news.py` | Menampilkan kabarnya di halaman web | |
@@ -55,6 +74,8 @@ docker compose run --rm web python -m pytest
 | 7 | `app/history.py` | Menyusun riwayat tiap halte dan riwayat semua halte menurut waktunya | |
 | 8 | `app/finder.py` | Mencari berita untuk rute yang berubah tetapi belum ada buktinya | 130 rute perlu dicari per 28 Desember 2026 |
 | | `app/inbox.py` | Menyimpan kabar yang lolos pemeriksaan sampai kamu setujui | |
+| 9 | `index.py`, `vercel.json` | Versi online dan pengaturannya | |
+| | `app/laptop.py` | Versi laptop, yaitu halaman yang sama ditambah `/berita` | |
 
 Perubahan yang belum ada buktinya tetap tersimpan di database, tetapi tidak ditampilkan. Bedanya bisa muncul karena data dirapikan, bukan karena rutenya benar-benar berubah.
 
@@ -114,21 +135,8 @@ Situs yang melarang isinya dibaca AI tidak dibaca. Per 28 Desember 2026, contohn
 
 ## Sumber data
 
-Data rutenya milik Transjakarta dalam format GTFS, diambil dari [Mobility Database](https://mobilitydatabase.org/feeds/gtfs/mdb-1909). Izin menyebarkannya belum jelas, jadi semua ZIP di folder `data` tidak ikut ke GitHub. Kalau proyek ini dipindah ke komputer lain, salin juga ZIP-nya.
+Data rutenya milik Transjakarta dalam format GTFS, diambil dari [Mobility Database](https://mobilitydatabase.org/feeds/gtfs/mdb-1909) yang menyimpan semua versinya. Sepuluh versi pertama tercatat di `app/feeds.py`, dan yang lebih baru dicari sendiri. Makin banyak versinya, makin tepat waktu di riwayatnya. Versi baru yang isinya berkurang lebih dari seperlima ditolak, karena mungkin tidak lengkap.
 
-Nama tiap ZIP adalah tanggal datanya, seperti `2026-03-14.zip`. Aplikasinya jalan dengan dua ZIP atau lebih. Makin banyak ZIP-nya, makin tepat waktu di riwayatnya. Tesnya butuh sepuluh ZIP ini, yang alamatnya `https://files.mobilitydatabase.org/mdb-1909/mdb-1909-KODE/mdb-1909-KODE.zip`:
-
-| Nama ZIP | KODE |
-|---|---|
-| `2026-03-14.zip` | `202603140020` |
-| `2026-03-29.zip` | `202603290053` |
-| `2026-05-07.zip` | `202605070137` |
-| `2026-05-30.zip` | `202605300000` |
-| `2026-06-30.zip` | `202606300115` |
-| `2026-07-28.zip` | `202607280154` |
-| `2026-10-31.zip` | `202610310101` |
-| `2026-11-07.zip` | `202611070112` |
-| `2026-11-14.zip` | `202611140049` |
-| `2026-11-21.zip` | `202611210041` |
+ZIP yang sudah diunduh disimpan di folder `data`, dengan nama tanggal datanya, seperti `2026-03-14.zip`. Izin menyebarkannya belum jelas, jadi ZIP-nya tidak ikut ke GitHub.
 
 Huruf di halaman web memakai [Overpass](https://github.com/RedHatOfficial/Overpass), lisensinya ada di `app/static/overpass-LICENSE.txt`.

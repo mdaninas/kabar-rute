@@ -1,6 +1,12 @@
--- Kabar Rute: catatan pencarian berita (tahap 8).
--- Berbeda dengan schema.sql, isi tabel di sini tidak bisa dimuat ulang dari folder data. Jadi file ini
--- tidak pernah membuang tabel, dan dijalankan tiap kali aplikasinya menyala.
+-- Kabar Rute: catatan yang harus tetap ada.
+-- Berbeda dengan schema.sql, isi tabel di sini tidak bisa dimuat ulang dari ZIP. Jadi file ini tidak
+-- pernah membuang tabel, dan dijalankan tiap kali aplikasinya menyala.
+
+-- Versi data yang ditemukan sendiri, supaya bisa diunduh lagi kalau schema.sql berubah
+CREATE TABLE IF NOT EXISTS known_feeds (
+    code      text PRIMARY KEY,             -- lihat app/feeds.py
+    found_at  timestamptz NOT NULL DEFAULT now()
+);
 
 -- Rute yang sudah dicari beritanya, supaya tidak dicari dan dibayar dua kali
 CREATE TABLE IF NOT EXISTS searches (
@@ -29,7 +35,7 @@ CREATE TABLE IF NOT EXISTS notes (
                  'dismissed'))              -- dibuang oleh pemilik aplikasi
 );
 
--- Pengaturan yang diubah lewat halaman web, misalnya apakah pencariannya jalan tiap hari
+-- Catatan satu baris, misalnya apakah pencarian beritanya jalan tiap hari
 CREATE TABLE IF NOT EXISTS settings (
     name   text PRIMARY KEY,
     value  text NOT NULL

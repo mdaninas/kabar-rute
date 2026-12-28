@@ -1,8 +1,14 @@
 """Koneksi ke PostgreSQL, dan pengaturan yang disimpan di dalamnya."""
 
 import os
+from datetime import UTC, datetime, timedelta
 
 import psycopg
+from psycopg.rows import namedtuple_row
+from psycopg_pool import ConnectionPool
+
+# Database online lewat PgBouncer, yang bisa menolak kueri yang disimpan di sisi server
+OPTIONS = {"prepare_threshold": None}
 
 
 def database_url() -> str:
@@ -13,7 +19,16 @@ def database_url() -> str:
 
 def connect() -> psycopg.Connection:
     # autocommit: tiap blok "with conn.transaction()" langsung tersimpan begitu selesai
-    return psycopg.connect(database_url(), autocommit=True)
+    return psycopg.connect(database_url(), autocommit=True, **OPTIONS)
+
+
+def open_pool() -> ConnectionPool:
+    """Koneksi yang dipakai bergantian oleh halaman web."""
+    return ConnectionPool(
+        database_url(), min_size=1, max_size=4, kwargs=OPTIONS | {"row_factory": namedtuple_row},
+        # Database online tidur kalau lama tidak dipakai, dan semua koneksinya putus
+        check=ConnectionPool.check_connection,
+    )
 
 
 def get_setting(conn: psycopg.Connection, name: str) -> str | None:
@@ -23,6 +38,18 @@ def get_setting(conn: psycopg.Connection, name: str) -> str | None:
 
 def set_setting(conn: psycopg.Connection, name: str, value: str | None) -> None:
     """Simpan satu pengaturan. None berarti dihapus."""
-    conn.execute("DELETE FROM settings WHERE name = %s", [name])
-    if value is not None:
-        conn.execute("INSERT INTO settings (name, value) VALUES (%s, %s)", [name, value])
+    if value is None:
+        conn.execute("DELETE FROM settings WHERE name = %s", [name])
+    else:
+        conn.execute("""INSERT INTO settings (name, value) VALUES (%s, %s)
+                        ON CONFLICT (name) DO UPDATE SET value = excluded.value""", [name, value])
+
+
+def is_due(conn: psycopg.Connection, name: str, every: timedelta) -> bool:
+    """Apakah pekerjaan yang berkala sudah waktunya diulang, dilihat dari waktu terakhirnya."""
+    last = get_setting(conn, name)
+    return not last or datetime.now(UTC) - datetime.fromisoformat(last) >= every
+
+
+def set_done(conn: psycopg.Connection, name: str) -> None:
+    set_setting(conn, name, datetime.now(UTC).isoformat())

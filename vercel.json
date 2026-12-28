@@ -1,0 +1,32 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "regions": ["iad1"],
+  "buildCommand": "python -m app.prepare",
+  "functions": {
+    "index.py": { "excludeFiles": "{data/*.zip,docs/**,tests/**}" }
+  },
+  "crons": [{ "path": "/cek-data", "schedule": "0 3 * * *" }],
+  "git": { "deploymentEnabled": { "main": true, "**": false } },
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [{ "key": "X-Robots-Tag", "value": "noindex" }]
+    },
+    {
+      "source": "/",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=0, s-maxage=600, stale-while-revalidate=604800" }
+      ]
+    },
+    {
+      "source": "/(perjalanan|halte|riwayat)(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=0, s-maxage=600, stale-while-revalidate=86400" }
+      ]
+    },
+    {
+      "source": "/static/(.*)",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=604800, s-maxage=604800" }]
+    }
+  ]
+}

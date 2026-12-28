@@ -11,14 +11,10 @@ from fastapi.testclient import TestClient
 from psycopg.conninfo import make_conninfo
 
 from app.db import connect, database_url
+from app.feeds import FEEDS, Feed
 from app.prepare import prepare
 
 os.environ.pop("OPENAI_API_KEY", None)  # tes tidak boleh memakai saldo OpenAI
-
-DATA = Path(__file__).parent.parent / "data"
-# Data yang lebih baru boleh ditambah ke folder data tanpa mengubah hasil tes
-FEEDS = [DATA / f"2026-{day}.zip" for day in (
-    "03-14", "03-29", "05-07", "05-30", "06-30", "07-28", "10-31", "11-07", "11-14", "11-21")]
 
 
 @pytest.fixture(scope="session")
@@ -30,8 +26,8 @@ def evidence(tmp_path_factory):
 
 
 @contextmanager
-def new_database(name: str, *feeds: list[Path]):
-    """Database kosong yang disiapkan dari ZIP ini. Kalau daftarnya beberapa, disiapkan berurutan."""
+def new_database(name: str, *steps: list[Feed]):
+    """Database kosong yang disiapkan dari versi data ini. Kalau daftarnya beberapa, berurutan."""
     main = database_url()
     with psycopg.connect(main, autocommit=True) as admin:
         admin.execute(f"DROP DATABASE IF EXISTS {name} WITH (FORCE)")
@@ -39,8 +35,8 @@ def new_database(name: str, *feeds: list[Path]):
     os.environ["DATABASE_URL"] = make_conninfo(main, dbname=name)
     try:
         with connect() as conn:
-            for step in feeds:
-                prepare(conn, step)
+            for feeds in steps:
+                prepare(conn, feeds)
             yield conn
     finally:
         os.environ["DATABASE_URL"] = main
@@ -64,7 +60,7 @@ def database(evidence):
 
 @pytest.fixture(scope="session")
 def web(database):
-    from app.web import app
+    from app.laptop import app
 
     with TestClient(app) as client:
         yield client

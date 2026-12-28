@@ -6,10 +6,11 @@ Angka acuannya dihitung terpisah, langsung dari ZIP dan bukti.csv, tanpa kode di
 import re
 
 import pytest
-from conftest import FEEDS, new_database
+from conftest import new_database
 from test_web import read
 
 from app.evidence import explained_by, link_evidence
+from app.feeds import FEEDS
 from app.history import stop_history
 from app.news import routes_at
 

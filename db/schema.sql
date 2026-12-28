@@ -1,24 +1,22 @@
 -- Kabar Rute: skema database (PostgreSQL)
--- Tabel 1 sampai 7 menyimpan isi GTFS per versi. Tabel 8 dan 9 menyimpan hasil kerja sistem.
--- Di bagian akhir ada dua view: route_places dan place_news.
+-- Tabel 1 sampai 7 menyimpan isi GTFS per versi. Tabel 8 sampai 10 menyimpan hasil kerja sistem.
+-- Di bagian akhir ada view place_news, yang dibaca halaman web.
 -- Nama kolom input mengikuti GTFS supaya gampang dicocokkan dengan file aslinya.
 -- shapes.txt sengaja tidak dimuat: 77% ukuran data, tetapi hanya untuk menggambar garis di peta.
 -- Diuji di PostgreSQL 16 dengan 10 versi feed Transjakarta, 14 Maret sampai 21 November 2026.
 
-BEGIN;
-
--- Kalau file ini berubah, app/prepare.py menjalankannya lagi. Tabel lamanya boleh dibuang,
--- karena semua isinya bisa dimuat ulang dari folder data.
+-- Kalau file ini berubah, app/prepare.py menjalankannya lagi di dalam satu transaksi. Tabel lamanya
+-- boleh dibuang, karena semua isinya bisa dimuat ulang dari ZIP-nya.
 DROP TABLE IF EXISTS changes, events, route_fares, frequencies, stop_times, trips, stops, routes,
                      feed_versions CASCADE;
+DROP TABLE IF EXISTS route_places; -- terpisah, karena dulunya view yang ikut terbuang oleh baris di atas
 
 -- 1. Satu baris per ZIP. Feed ini tidak punya feed_info.txt dan calendar.txt-nya berlaku 2004-2027,
 --    jadi "kapan berubah" hanya bisa diketahui dari tanggal versi ini.
 CREATE TABLE feed_versions (
     version_id  serial PRIMARY KEY,
     feed_date   date        NOT NULL UNIQUE,
-    file_name   text        NOT NULL,
-    sha256      char(64)    NOT NULL UNIQUE,          -- mencegah file yang sama dimuat dua kali
+    code        text        NOT NULL UNIQUE,          -- lihat app/feeds.py, contoh: 202611210041
     loaded_at   timestamptz NOT NULL DEFAULT now()
 );
 
@@ -94,7 +92,17 @@ CREATE TABLE route_fares (
     FOREIGN KEY (version_id, route_id) REFERENCES routes ON DELETE CASCADE
 );
 
--- 8. Satu kejadian = satu baris di data/bukti.csv, yaitu perubahan yang sudah dicek ke sumber luar.
+-- 8. Rute apa saja yang lewat di tiap halte, dirangkum dari tabel 3 sampai 5. Disimpan sebagai tabel,
+--    karena menghitungnya lagi untuk semua versi butuh sekitar 0,3 detik.
+CREATE TABLE route_places (
+    version_id  int  NOT NULL REFERENCES feed_versions ON DELETE CASCADE,
+    route_id    text NOT NULL,
+    place_id    text NOT NULL,
+    PRIMARY KEY (version_id, route_id, place_id)
+);
+CREATE INDEX ON route_places (place_id, version_id);
+
+-- 9. Satu kejadian = satu baris di data/bukti.csv, yaitu perubahan yang sudah dicek ke sumber luar.
 --    Satu kejadian bisa menjelaskan banyak baris di tabel changes.
 CREATE TABLE events (
     event_id        bigserial PRIMARY KEY,
@@ -113,7 +121,7 @@ CREATE TABLE events (
     CHECK (verdict NOT IN ('real', 'seasonal') OR evidence_url IS NOT NULL)
 );
 
--- 9. Hasil mentah perbandingan tiap dua versi yang berurutan (tahap 2)
+-- 10. Hasil mentah perbandingan tiap dua versi yang berurutan (tahap 2)
 CREATE TABLE changes (
     change_id     bigserial PRIMARY KEY,
     event_id      bigint REFERENCES events ON DELETE SET NULL,   -- NULL = belum ada buktinya
@@ -134,13 +142,6 @@ CREATE TABLE changes (
 CREATE INDEX ON changes (event_id);
 CREATE INDEX ON changes (to_version, route_id);
 CREATE INDEX ON changes (to_version, place_id);
-
--- Rute apa saja yang lewat di tiap halte
-CREATE VIEW route_places AS
-SELECT DISTINCT version_id, t.route_id, s.place_id
-FROM stop_times st
-JOIN trips t USING (version_id, trip_id)
-JOIN stops s USING (version_id, stop_id);
 
 -- Kabar yang boleh dibaca penumpang: yang terbukti nyata dan yang terbukti musiman.
 -- Halaman web hanya membaca perubahan dari view ini, jadi yang belum ada buktinya tidak mungkin tampil.
@@ -174,5 +175,3 @@ JOIN events e USING (event_id)
 JOIN route_places rp ON rp.version_id = c.to_version AND rp.route_id = c.route_id
 WHERE e.verdict IN ('real', 'seasonal')
   AND c.kind = 'fare_changed';
-
-COMMIT;

@@ -145,15 +145,18 @@ def load_places(conn, versions: list[int]) -> Places:
     Halte yang sudah tidak dilayani memakai nama terakhirnya.
     """
     return Places(conn.execute(
-        """SELECT DISTINCT ON (place_id) s.stop_id AS place_id, s.stop_name AS name, s.lat, s.lon,
-                  s.location_type = 1 AS is_station, route_count
-           FROM (SELECT version_id, place_id, count(*) AS route_count
-                 FROM route_places GROUP BY version_id, place_id) AS served
-           JOIN feed_versions USING (version_id)
-           JOIN stops s ON s.version_id = served.version_id AND s.stop_id = served.place_id
-           WHERE served.place_id IN (SELECT place_id FROM route_places WHERE version_id = ANY(%s)
-                                     UNION SELECT place_id FROM place_news)
-           ORDER BY place_id, feed_date DESC""",
+        """SELECT s.place_id, s.stop_name AS name, s.lat, s.lon, s.location_type = 1 AS is_station,
+                  last.route_count
+           FROM (SELECT place_id FROM route_places WHERE version_id = ANY(%s)
+                 UNION SELECT place_id FROM place_news) AS wanted
+           CROSS JOIN LATERAL (
+               SELECT version_id, count(*) AS route_count
+               FROM route_places r JOIN feed_versions USING (version_id)
+               WHERE r.place_id = wanted.place_id
+               GROUP BY version_id, feed_date ORDER BY feed_date DESC LIMIT 1
+           ) AS last
+           JOIN stops s ON s.version_id = last.version_id AND s.stop_id = wanted.place_id
+           ORDER BY s.place_id""",
         [versions],
     ).fetchall())
 

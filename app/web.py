@@ -1,27 +1,26 @@
-"""Tahap 4, 6, dan 7: halaman web. Penumpang mengisi asal dan tujuan, atau mencari satu halte."""
+"""Tahap 4, 6, dan 7: halaman web. Penumpang mengisi asal dan tujuan, atau mencari satu halte.
 
-import os
+Versi online memakai file ini langsung. Versi laptop memakai app/laptop.py.
+"""
+
 from contextlib import asynccontextmanager
+from datetime import timedelta
 from pathlib import Path
-from threading import Thread
+from types import SimpleNamespace
 from urllib.parse import urlencode
 
-from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from psycopg.rows import namedtuple_row
-from psycopg_pool import ConnectionPool
 
-from app import editor
-from app.db import database_url
-from app.finder import Finder
+from app.db import connect, is_due, open_pool, set_done
 from app.history import full_history, stop_history
-from app.inbox import waiting
 from app.journey import check_journey, pick_areas, summary
 from app.network import Network
 from app.news import routes_at, summaries
 from app.pages import journey_url, render
 from app.places import CONTAINS, Area, load_places
+from app.prepare import update
 
 HERE = Path(__file__).resolve().parent
 JOURNEYS = [("Blok M", "Tanah Abang"), ("Rusun Tambora", "Penjaringan"), ("Manggarai", "Dukuh Atas")]
@@ -31,24 +30,33 @@ MAX_RESULTS = 30
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    with ConnectionPool(database_url(), kwargs={"row_factory": namedtuple_row}) as pool:
-        with pool.connection() as conn:
-            feeds = conn.execute(
-                "SELECT version_id, feed_date FROM feed_versions ORDER BY feed_date"
-            ).fetchall()
-            app.state.old, app.state.new, app.state.versions = feeds[0], feeds[-1], len(feeds)
-            app.state.places = load_places(conn, [feeds[0].version_id, feeds[-1].version_id])
-            app.state.before = Network(conn, feeds[0].version_id)
-            app.state.now = Network(conn, feeds[-1].version_id)
-            app.state.examples = list(example_journeys(conn, app.state))
-            waiting(conn, app.state)
+    with open_pool() as pool:
         app.state.pool = pool
-        app.state.finder = Finder(app.state)
-        if os.environ.get("OPENAI_API_KEY"):
-            Thread(target=app.state.finder.every_day, daemon=True).start()
-        print(f"Siap. Buka {os.environ.get('APP_URL', 'http://localhost:8000')}")
+        with pool.connection() as conn:
+            remember(conn, app.state)
         yield
-        app.state.finder.stopping.set()
+
+
+def remember(conn, state) -> None:
+    """Simpan yang sering dibaca di memori. Semuanya disiapkan dulu, baru menggantikan yang lama."""
+    feeds = conn.execute("SELECT version_id, feed_date FROM feed_versions ORDER BY feed_date").fetchall()
+    fresh = SimpleNamespace(old=feeds[0], new=feeds[-1], versions=len(feeds))
+    fresh.places = load_places(conn, [fresh.old.version_id, fresh.new.version_id])
+    fresh.before = Network(conn, fresh.old.version_id)
+    fresh.now = Network(conn, fresh.new.version_id)
+    fresh.examples = list(example_journeys(conn, fresh))
+    for name, value in vars(fresh).items():
+        setattr(state, name, value)
+
+
+def keep_current(request: Request) -> None:
+    """Data rute bisa bertambah selagi aplikasinya menyala, jadi isi memorinya ikut diperbarui."""
+    state = request.app.state
+    with state.pool.connection() as conn:
+        newest = conn.execute(
+            "SELECT version_id FROM feed_versions ORDER BY feed_date DESC LIMIT 1").fetchone()
+        if newest.version_id != state.new.version_id:
+            remember(conn, state)
 
 
 def example_journeys(conn, state):
@@ -61,9 +69,14 @@ def example_journeys(conn, state):
                 yield journey, summary(state.places, journey.plan)
 
 
-app = FastAPI(title="Kabar Rute", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title="Kabar Rute", lifespan=lifespan, dependencies=[Depends(keep_current)],
+              docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
-app.include_router(editor.router)
+
+
+@app.exception_handler(404)
+def not_found(request: Request, error: Exception):
+    return render(request, "not_found.html", status_code=404)
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -114,7 +127,7 @@ def others(areas: list[Area], picked: Area) -> list[Area]:
 def stop(request: Request, place_id: str):
     state = request.app.state
     if place_id not in state.places.names:
-        return render(request, "not_found.html", status_code=404)
+        raise HTTPException(404)
     name = state.places.names[place_id]
     with state.pool.connection() as conn:
         routes = routes_at(conn, state, [place_id])[place_id]
@@ -129,3 +142,14 @@ def history(request: Request):
     with state.pool.connection() as conn:
         moments = full_history(conn, state.places.names)
     return render(request, "history.html", history=moments)
+
+
+@app.get("/cek-data")
+def check_data():
+    """Dipanggil Vercel sekali sehari, lihat vercel.json. Siapa saja bisa membukanya, jadi dibatasi."""
+    found = False
+    with connect() as conn:
+        if is_due(conn, "last_data_check", timedelta(hours=1)):
+            set_done(conn, "last_data_check")
+            found = update(conn)
+    return JSONResponse({"data_baru": found}, headers={"Cache-Control": "no-store"})

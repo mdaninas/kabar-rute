@@ -5,7 +5,7 @@ Tiap rute hanya dicari sekali, kecuali kalau berubah lagi di data yang lebih bar
 
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from itertools import groupby
 from threading import Event, Lock, Thread
 
@@ -13,7 +13,7 @@ import psycopg
 
 from app.article import ReadError, fetch_article
 from app.checker import Result, is_written
-from app.db import get_setting, set_setting
+from app.db import get_setting, is_due, set_done
 from app.evidence import KINDS, explained_by
 from app.inbox import already_read, read_news, remember, waiting
 from app.news import ADDED, GONE
@@ -115,7 +115,7 @@ class Finder:
         while not self.stopping.wait(60):
             try:
                 with self.state.pool.connection() as conn:
-                    due = get_setting(conn, "search_daily") and is_due(conn)
+                    due = get_setting(conn, "search_daily") and is_due(conn, "last_search", EVERY)
             except psycopg.Error:  # databasenya sedang tidak bisa dihubungi, coba lagi nanti
                 continue
             if due:
@@ -126,7 +126,7 @@ class Finder:
         self.problem = None
         try:
             with self.state.pool.connection() as conn:
-                set_setting(conn, "last_search", datetime.now(UTC).isoformat())
+                set_done(conn, "last_search")
             for number in range(1, PER_RUN + 1):
                 with self.state.pool.connection() as conn:
                     left = targets(conn)
@@ -162,8 +162,3 @@ class Finder:
                 [target.route_id, target.changes[0].seen_by],
             )
             waiting(conn, self.state)
-
-
-def is_due(conn) -> bool:
-    last = get_setting(conn, "last_search")
-    return not last or datetime.now(UTC) - datetime.fromisoformat(last) >= EVERY

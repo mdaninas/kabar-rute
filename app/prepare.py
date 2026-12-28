@@ -5,6 +5,7 @@ Aman dijalankan berkali-kali. Jalankan dengan: python -m app.prepare
 
 import hashlib
 from collections.abc import Sequence
+from contextlib import contextmanager
 from itertools import pairwise
 from pathlib import Path
 
@@ -13,27 +14,75 @@ import psycopg
 from app.compare import compare
 from app.db import connect
 from app.evidence import link_evidence, read_evidence
-from app.load import load_feed, sha256
+from app.feeds import FEEDS, Feed, find_new
+from app.load import load_feed
 
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def prepare(conn: psycopg.Connection, feeds: Sequence[Path] = ()) -> None:
-    """Samakan isi database dengan semua ZIP di folder data dan bukti.csv."""
-    feeds = sorted(feeds or (ROOT / "data").glob("*.zip"))
-    if len(feeds) < 2:
-        raise SystemExit("Butuh paling sedikit dua ZIP data rute di folder data, "
-                         "misalnya 2026-03-14.zip dan 2026-11-21.zip.")
-    create_tables(conn)
-    # ZIP yang sudah dihapus atau diganti di folder data ikut dibuang dari database
-    conn.execute("DELETE FROM feed_versions WHERE sha256 <> ALL(%s)", [[*map(sha256, feeds)]])
-    versions = [load_feed(conn, feed) for feed in feeds]
-    conn.execute("ANALYZE")  # tanpa ini, membandingkan data yang baru dimuat 40 detik lebih lama
+def prepare(conn: psycopg.Connection, feeds: Sequence[Feed] = ()) -> None:
+    """Samakan isi database dengan daftar versi data dan bukti.csv."""
+    with changing(conn):
+        create_tables(conn)
+        feeds = feeds or known_feeds(conn)
+        # Versi yang tidak ada di daftar ikut dibuang dari database
+        conn.execute("DELETE FROM feed_versions WHERE code <> ALL(%s)", [[feed.code for feed in feeds]])
+        for feed in feeds:
+            load_feed(conn, feed)
+        find_changes(conn)
+
+
+def update(conn: psycopg.Connection) -> bool:
+    """Tambahkan versi yang lebih baru, kalau ada. Kalau bermasalah, data yang lama tetap dipakai."""
+    try:
+        feed = find_new(known_feeds(conn))
+        if feed is None:
+            return False
+        with changing(conn):
+            load_feed(conn, feed)
+            refuse_if_incomplete(conn)
+            conn.execute("INSERT INTO known_feeds VALUES (%s) ON CONFLICT DO NOTHING", [feed.code])
+            find_changes(conn)
+        return True
+    except Exception as error:  # apa pun masalahnya, aplikasinya harus tetap bisa dibuka
+        print(f"Peringatan: data yang lebih baru belum bisa dipakai. {error!r}")
+        return False
+
+
+@contextmanager
+def changing(conn: psycopg.Connection):
+    """Semua isinya berubah sekaligus. Kalau gagal di tengah jalan, tidak ada yang berubah."""
     with conn.transaction():
-        conn.execute("DELETE FROM changes")
-        for old, new in pairwise(versions):
-            compare(conn, old, new)
-        link_evidence(conn, read_evidence())
+        # Pemasangan versi baru dan pengecekan harian bisa kebetulan jalan bersamaan, jadi bergantian
+        conn.execute("SELECT pg_advisory_xact_lock(1)")
+        yield
+
+
+def known_feeds(conn: psycopg.Connection) -> list[Feed]:
+    found = conn.execute("SELECT code FROM known_feeds").fetchall()
+    return sorted({*FEEDS, *(Feed(code) for (code,) in found)})
+
+
+def refuse_if_incomplete(conn: psycopg.Connection) -> None:
+    """Jaring pengaman, karena data baru langsung dipakai tanpa dilihat orang dulu."""
+    new, old = conn.execute(
+        """SELECT (SELECT count(*) FROM routes r WHERE r.version_id = v.version_id),
+                  (SELECT count(*) FROM stop_times s WHERE s.version_id = v.version_id)
+           FROM feed_versions v ORDER BY feed_date DESC LIMIT 2"""
+    ).fetchall()
+    if new[0] < 0.8 * old[0] or new[1] < 0.8 * old[1]:
+        raise ValueError("Isinya berkurang lebih dari seperlima, jadi mungkin tidak lengkap.")
+
+
+def find_changes(conn: psycopg.Connection) -> None:
+    """Bandingkan tiap dua versi yang berurutan, lalu tempelkan buktinya."""
+    versions = [version_id for (version_id,) in conn.execute(
+        "SELECT version_id FROM feed_versions ORDER BY feed_date")]
+    conn.execute("DELETE FROM changes")
+    for old, new in pairwise(versions):
+        compare(conn, old, new)
+    link_evidence(conn, read_evidence())
+    conn.execute("ANALYZE")  # supaya PostgreSQL tahu cara tercepat membaca isi yang baru
 
 
 def create_tables(conn: psycopg.Connection) -> None:
@@ -71,4 +120,5 @@ def report(conn: psycopg.Connection) -> None:
 if __name__ == "__main__":
     with connect() as connection:
         prepare(connection)
+        update(connection)
         report(connection)

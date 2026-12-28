@@ -4,7 +4,9 @@ Halaman ini untuk pemilik aplikasi, bukan penumpang. Tanpa OPENAI_API_KEY, isiny
 """
 
 import os
+from contextlib import asynccontextmanager
 from datetime import datetime
+from threading import Thread
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
@@ -13,12 +15,27 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from app.article import Article, ReadError, clean_url, fetch_article
 from app.db import get_setting, set_setting
 from app.evidence import add_evidence, link_evidence, read_evidence
-from app.finder import CENTS, PER_RUN, targets
+from app.finder import CENTS, PER_RUN, Finder, targets
 from app.inbox import close, failed, read_news, shown_to_riders, waiting
 from app.pages import render
 from app.places import load_places
 
-router = APIRouter(prefix="/berita", default_response_class=HTMLResponse)
+
+@asynccontextmanager
+async def lifespan(app):
+    """Dijalankan setelah halaman web lainnya siap."""
+    state = app.state
+    state.finder = Finder(state)
+    with state.pool.connection() as conn:
+        waiting(conn, state)
+    if os.environ.get("OPENAI_API_KEY"):
+        Thread(target=state.finder.every_day, daemon=True).start()
+    print(f"Siap. Buka {os.environ.get('APP_URL', 'http://localhost:8000')}")
+    yield
+    state.finder.stopping.set()
+
+
+router = APIRouter(prefix="/berita", default_response_class=HTMLResponse, lifespan=lifespan)
 
 
 def from_own_page(request: Request) -> None:

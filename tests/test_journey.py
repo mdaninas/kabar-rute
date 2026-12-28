@@ -7,16 +7,13 @@ Jalur yang disarankan juga dicocokkan dengan isi ZIP yang dibaca langsung di sin
 import csv
 import io
 import re
-import zipfile
 from collections import defaultdict
-from pathlib import Path
 
 import pytest
 from test_web import read
 
+from app.feeds import FEEDS
 from app.network import BusTrip, find_path, schedule
-
-DATA = Path(__file__).parent.parent / "data"
 
 
 def check(web, dari: str, ke: str, **ids) -> str:
@@ -80,7 +77,7 @@ def test_rute_yang_jamnya_terbatas_tidak_mengganggu(web):
 @pytest.fixture(scope="module")
 def trips() -> dict[str, list[list[str]]]:
     """Urutan halte di tiap perjalanan bus menurut data terbaru, per rute."""
-    with zipfile.ZipFile(DATA / "2026-11-21.zip") as feed:
+    with FEEDS[-1].open() as feed:
         def rows(name):
             return csv.DictReader(io.TextIOWrapper(feed.open(name), "utf-8-sig"))
         place = {stop["stop_id"]: stop["parent_station"] or stop["stop_id"]
