@@ -135,6 +135,15 @@ def test_masalah_openai_menghentikan_pencarian(web, news):
     assert "Pencarian terakhir berhenti. Saldo OpenAI-mu habis." in web.get("/berita").text
 
 
+def test_masalah_yang_tidak_terduga_juga_terlihat(web, news):
+    news.setattr(finder, "search_news", lambda question: 1 / 0)
+    with pytest.raises(ZeroDivisionError):  # supaya rinciannya tercetak di terminal
+        run(web)
+    page = web.get("/berita").text
+    assert "Pencarian terakhir berhenti. Ada masalah yang tidak terduga." in page
+    assert "Cari sekarang" in page  # bisa dicoba lagi
+
+
 def test_pencarian_harian_hanya_kalau_dinyalakan(web, news):
     finder_, started = web.app.state.finder, []
     news.setattr(finder_, "start", lambda: started.append(True))

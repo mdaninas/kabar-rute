@@ -7,7 +7,7 @@ from itertools import groupby
 
 from app.bot import forget
 from app.news import News, news_from, news_rows, routes_at
-from app.telegram import Refused, call, message, site, token
+from app.telegram import TelegramError, call, message, site, token
 from app.text import say_list
 
 MAX_LENGTH = 4096  # huruf dalam satu pesan
@@ -27,7 +27,7 @@ def send_news(state) -> None:
         try:
             for text in texts:
                 call(**message(chat_id, text))
-        except Refused as error:
+        except TelegramError as error:
             if error.status != 403:
                 print(f"Peringatan: ada kabar yang belum terkirim, besok dicoba lagi. {error}")
                 continue

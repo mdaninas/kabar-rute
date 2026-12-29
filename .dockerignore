@@ -1,9 +1,17 @@
+# API key dan data rute tidak boleh ikut masuk ke image
+.env*
+*.pem
+*.key
+.vercel
+data
+
+# Tidak dipakai waktu aplikasinya jalan
 .git
 docs
 .venv
+venv
 .pytest_cache
+.ruff_cache
+.vscode
+.idea
 **/__pycache__
-
-# API key dan data rute tidak boleh ikut masuk ke image
-.env
-data

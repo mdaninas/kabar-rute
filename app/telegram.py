@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+from http.client import HTTPException
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -19,12 +20,12 @@ LONG = ("Pilih haltemu, lalu kamu dikabari di sini kalau ada rute Transjakarta y
         "di situ.\n\nBot ini bukan milik Transjakarta.")
 
 
-class Refused(Exception):
-    """Telegram menolak permintaannya. Isinya aman dicetak, karena tidak memuat token."""
+class TelegramError(Exception):
+    """Perintahnya tidak berhasil. Isinya aman dicetak, karena tidak memuat token."""
 
-    def __init__(self, status: int, reason: str):
-        super().__init__(f"{status} {reason}")
-        self.status = status
+    def __init__(self, reason: str, status: int | None = None):
+        super().__init__(f"{status} {reason}" if status else reason)
+        self.status = status  # kosong kalau Telegram tidak bisa dihubungi
 
 
 def token() -> str | None:
@@ -52,9 +53,11 @@ def call(method: str, **params):
     except HTTPError as error:
         try:
             reason = json.load(error)["description"]
-        except (ValueError, KeyError):
+        except (OSError, HTTPException, ValueError, KeyError):
             reason = error.reason
-        raise Refused(error.code, reason) from None  # error aslinya menyimpan alamat yang memuat token
+        raise TelegramError(reason, error.code) from None  # error aslinya menyimpan alamat yang memuat token
+    except (OSError, HTTPException, ValueError) as error:
+        raise TelegramError(f"Telegram tidak bisa dihubungi ({type(error).__name__}).") from None
 
 
 def message(chat_id: int, text: str, buttons: list[list[dict]] | None = None) -> dict:
@@ -82,5 +85,5 @@ def set_up(conn) -> None:
                                         for command, description in COMMANDS.items()])
         call("setMyShortDescription", short_description=SHORT)
         call("setMyDescription", description=LONG)
-    except Exception as error:  # apa pun masalahnya, situsnya tetap harus bisa dipasang
+    except Exception as error:  # noqa: BLE001 (apa pun masalahnya, situsnya tetap harus bisa dipasang)
         print(f"Peringatan: bot Telegram belum tersambung sepenuhnya. {error!r}")

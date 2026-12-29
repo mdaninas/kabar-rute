@@ -2,6 +2,8 @@
 
 import re
 from datetime import timedelta
+from http.client import IncompleteRead
+from urllib.error import URLError
 
 import pytest
 
@@ -18,11 +20,11 @@ TOSARI = "B05774P"  # 1N ditutup 1 Juli 2026
 def chat(web, database, telegram):
     """Satu orang yang memakai botnya. Hasilnya adalah yang dikirim balik ke orang itu."""
 
-    def send(update: dict, header: str | None = None) -> list[tuple[str, dict]]:
+    def send(update: dict, status: int = 204) -> list[tuple[str, dict]]:
         telegram.sent.clear()
-        answer = web.post("/telegram", json={"update_id": 1} | update, headers={
-            "X-Telegram-Bot-Api-Secret-Token": secret() if header is None else header})
-        assert answer.status_code == 204
+        answer = web.post("/telegram", json={"update_id": 1} | update,
+                          headers={"X-Telegram-Bot-Api-Secret-Token": secret()})
+        assert answer.status_code == status
         return telegram.sent
 
     yield send
@@ -148,6 +150,18 @@ def test_kiriman_yang_bukan_dari_telegram_ditolak(web, telegram, database, monke
     assert not telegram.sent and not follows(database)
 
 
+def test_jawaban_yang_gagal_terkirim(chat, database, telegram, capsys):
+    telegram.failing = {7: 400}
+    assert not chat(said("/help"))  # ditolak, jadi percuma dicoba lagi
+
+    # Kalau jawabannya bukan 2xx, Telegram mengirim pesan orangnya sekali lagi
+    telegram.failing = {7: URLError("tidak ada internet")}
+    assert not chat(said(f"/start {TOSARI}"), status=503)
+    telegram.failing = {}
+    assert chat(said(f"/start {TOSARI}")) and follows(database) == [(7, TOSARI)]
+    assert "123:tes" not in capsys.readouterr().out
+
+
 def follow(database, chat_id: int, *places: str, since: str = "2026-07-15") -> None:
     """Memilih halte pada tanggal ini. Semua kabar di database muncul sesudahnya."""
     for place_id in places:
@@ -167,11 +181,11 @@ def test_kabar_baru_dikirim_sekali(web, chat, database, telegram):
     follow(database, 8, "B00322P")  # DPR MPR 2, tidak ada yang berubah di sini
     send_news(web.app.state)
     assert f'<a href="https://kabar.test/halte/{TOSARI}">Tosari 2</a>' in telegram.sent[0][1]["text"]
-    assert texts(telegram) == [(7, "Tosari 2\n"
-                                   "1N tidak lewat sini lagi.\n"
-                                   "Rute 1N ditutup sejak 1 Juli 2026.\n"
-                                   "Pengganti: 1P dan 9D, pindah di Benhil 3 atau Plaza Sentral.\n"
-                                   "Sumber: cnnindonesia.com")]
+    assert texts(telegram) == [(7, ("Tosari 2\n"
+                                    "1N tidak lewat sini lagi.\n"
+                                    "Rute 1N ditutup sejak 1 Juli 2026.\n"
+                                    "Pengganti: 1P dan 9D, pindah di Benhil 3 atau Plaza Sentral.\n"
+                                    "Sumber: cnnindonesia.com"))]
     send_news(web.app.state)
     assert not telegram.sent
 
@@ -199,14 +213,16 @@ def test_pesan_yang_terlalu_panjang_dibagi(web, chat, database, telegram, monkey
     assert len(texts(telegram)) == 2
 
 
-def test_yang_gagal_dikirim_dicoba_lagi(web, chat, database, telegram):
+@pytest.mark.parametrize("trouble", [
+    500, URLError("tidak ada internet"), TimeoutError(), IncompleteRead(b"")], ids=repr)
+def test_yang_gagal_dikirim_dicoba_lagi(web, chat, database, telegram, trouble):
     follow(database, 7, TOSARI)
     follow(database, 8, TOSARI)
-    telegram.refused = {7: 500}
+    telegram.failing = {7: trouble}
     send_news(web.app.state)
-    assert [chat_id for chat_id, _ in texts(telegram)] == [8]
+    assert [chat_id for chat_id, _ in texts(telegram)] == [8]  # orang berikutnya tetap dikabari
 
-    telegram.refused = {}
+    telegram.failing = {}
     send_news(web.app.state)
     assert [chat_id for chat_id, _ in texts(telegram)] == [7]
 
@@ -214,7 +230,7 @@ def test_yang_gagal_dikirim_dicoba_lagi(web, chat, database, telegram):
 def test_yang_memblokir_botnya_dilupakan(web, chat, database, telegram):
     follow(database, 7, TOSARI, "H00126P")
     follow(database, 8, TOSARI)
-    telegram.refused = {7: 403}
+    telegram.failing = {7: 403}
     send_news(web.app.state)
     assert follows(database) == [(8, TOSARI)]
 

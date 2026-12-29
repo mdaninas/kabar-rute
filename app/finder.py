@@ -14,7 +14,7 @@ import psycopg
 from app.article import ReadError, fetch_article
 from app.checker import Result, is_written
 from app.db import get_setting, is_due, set_done
-from app.evidence import KINDS, explained_by
+from app.evidence import KINDS, EvidenceError, explained_by
 from app.inbox import already_read, read_news, remember, waiting
 from app.news import ADDED, GONE
 from app.reader import AIError, search_news
@@ -134,8 +134,11 @@ class Finder:
                     break
                 self.progress = f"Mencari berita rute {left[0].route_id}, {number} dari {PER_RUN}"
                 self.search(left[0])
-        except ReadError as error:
+        except (ReadError, EvidenceError) as error:
             self.problem = str(error)
+        except Exception:
+            self.problem = "Ada masalah yang tidak terduga. Rinciannya tercetak di terminal."
+            raise
         finally:
             self.progress = None
             self.busy.release()

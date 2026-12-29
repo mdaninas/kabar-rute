@@ -13,7 +13,7 @@ import pytest
 from test_web import read
 
 from app.feeds import FEEDS
-from app.network import BusTrip, find_path, schedule
+from app.network import BusTrip, Network, find_path, schedule
 
 
 def check(web, dari: str, ke: str, **ids) -> str:
@@ -170,3 +170,15 @@ def test_pindah_bus_dihitung_sebagai_repot():
 ])
 def test_hari_dan_jam(trip, limits):
     assert schedule([trip]) == limits
+
+
+def test_rute_yang_jamnya_tidak_ada_di_data(web):
+    """Jangan sampai ditulis hanya jalan jam tertentu, atau tidak disarankan untuk pindah bus."""
+    state = web.app.state
+    with state.pool.connection() as conn, conn.transaction(force_rollback=True):
+        conn.execute("""DELETE FROM frequencies WHERE (version_id, trip_id) IN (
+                            SELECT version_id, trip_id FROM trips WHERE route_id = '9D')""")
+        network = Network(conn, state.new.version_id)
+    trips = [trip for trip in network.trips if trip.route_id == "9D"]
+    assert trips and schedule(trips) is None
+    assert any(trip in network.usual for trip in trips)

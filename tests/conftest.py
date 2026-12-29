@@ -75,14 +75,16 @@ def web(database):
 @pytest.fixture
 def telegram(monkeypatch):
     """Pengganti Telegram. Semua yang diterimanya dicatat di sent."""
-    telegram = SimpleNamespace(sent=[], refused={})  # nomor chat yang ditolak, dan kode penolakannya
+    telegram = SimpleNamespace(sent=[], failing={})  # nomor chat yang gagal, dan kode atau error-nya
 
     def urlopen(request, timeout):
         method, params = request.full_url.rpartition("/")[2], json.loads(request.data)
-        code = telegram.refused.get(params.get("chat_id"))
-        if code:
-            answer = {"ok": False, "error_code": code, "description": "Ditolak"}
-            raise HTTPError(request.full_url, code, "", {}, io.BytesIO(json.dumps(answer).encode()))
+        trouble = telegram.failing.get(params.get("chat_id"))
+        if isinstance(trouble, Exception):
+            raise trouble
+        if trouble:
+            answer = {"ok": False, "error_code": trouble, "description": "Ditolak"}
+            raise HTTPError(request.full_url, trouble, "", {}, io.BytesIO(json.dumps(answer).encode()))
         telegram.sent.append((method, params))
         result = {"username": "KabarRuteBot"} if method == "getMe" else True
         return io.BytesIO(json.dumps({"ok": True, "result": result}).encode())

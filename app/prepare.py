@@ -4,25 +4,31 @@ Aman dijalankan berkali-kali. Jalankan dengan: python -m app.prepare
 """
 
 import hashlib
+import sys
 from collections.abc import Sequence
 from contextlib import contextmanager
 from itertools import pairwise
 from pathlib import Path
 
 import psycopg
+from psycopg.rows import namedtuple_row
 
 from app.compare import compare
 from app.db import connect
-from app.evidence import link_evidence, read_evidence
+from app.evidence import EvidenceError, link_evidence, read_evidence
 from app.feeds import FEEDS, Feed, find_new
 from app.load import load_feed
+from app.network import Network
+from app.places import load_places
 from app.telegram import set_up
+from app.text import say_list
 
 ROOT = Path(__file__).resolve().parent.parent
 
 
 def prepare(conn: psycopg.Connection, feeds: Sequence[Feed] = ()) -> None:
     """Samakan isi database dengan daftar versi data dan bukti.csv."""
+    evidence = read_evidence()  # paling dulu, supaya salah ketiknya langsung ketahuan
     with changing(conn):
         create_tables(conn)
         feeds = feeds or known_feeds(conn)
@@ -30,7 +36,7 @@ def prepare(conn: psycopg.Connection, feeds: Sequence[Feed] = ()) -> None:
         conn.execute("DELETE FROM feed_versions WHERE code <> ALL(%s)", [[feed.code for feed in feeds]])
         for feed in feeds:
             load_feed(conn, feed)
-        find_changes(conn)
+        find_changes(conn, evidence)
 
 
 def update(conn: psycopg.Connection) -> bool:
@@ -43,9 +49,10 @@ def update(conn: psycopg.Connection) -> bool:
             load_feed(conn, feed)
             refuse_if_incomplete(conn)
             conn.execute("INSERT INTO known_feeds VALUES (%s) ON CONFLICT DO NOTHING", [feed.code])
-            find_changes(conn)
+            find_changes(conn, read_evidence())
+            refuse_if_unusable(conn)
         return True
-    except Exception as error:  # apa pun masalahnya, aplikasinya harus tetap bisa dibuka
+    except Exception as error:  # noqa: BLE001 (apa pun masalahnya, aplikasinya harus tetap bisa dibuka)
         print(f"Peringatan: data yang lebih baru belum bisa dipakai. {error!r}")
         return False
 
@@ -75,14 +82,25 @@ def refuse_if_incomplete(conn: psycopg.Connection) -> None:
         raise ValueError("Isinya berkurang lebih dari seperlima, jadi mungkin tidak lengkap.")
 
 
-def find_changes(conn: psycopg.Connection) -> None:
+def refuse_if_unusable(conn: psycopg.Connection) -> None:
+    """Coba susun data barunya seperti di halaman web. Kalau ada yang janggal, lebih baik gagal di sini."""
+    reader = conn.cursor(row_factory=namedtuple_row)
+    [version_id] = reader.execute(
+        "SELECT version_id FROM feed_versions ORDER BY feed_date DESC LIMIT 1").fetchone()
+    known = load_places(reader, [version_id]).names
+    passed = {place_id for trip in Network(reader, version_id).trips for place_id, _ in trip.stops}
+    if missing := sorted(passed - known.keys()):
+        raise ValueError(f"Halte {say_list(missing[:3])} dilewati bus, tetapi tidak ada di daftar halte.")
+
+
+def find_changes(conn: psycopg.Connection, evidence: list[dict[str, str]]) -> None:
     """Bandingkan tiap dua versi yang berurutan, lalu tempelkan buktinya."""
     versions = [version_id for (version_id,) in conn.execute(
         "SELECT version_id FROM feed_versions ORDER BY feed_date")]
     conn.execute("DELETE FROM changes")
     for old, new in pairwise(versions):
         compare(conn, old, new)
-    link_evidence(conn, read_evidence())
+    link_evidence(conn, evidence)
     # Dicatat kapan pertama kali tampil, supaya app/alerts.py tahu mana yang baru
     conn.execute(
         """INSERT INTO known_news (place_id, kind, route_id, seen_by)
@@ -126,7 +144,10 @@ def report(conn: psycopg.Connection) -> None:
 
 if __name__ == "__main__":
     with connect() as connection:
-        prepare(connection)
+        try:
+            prepare(connection)
+        except EvidenceError as error:  # salah ketik, jadi cukup pesannya saja
+            sys.exit(f"Berhenti: {error}")
         update(connection)
         set_up(connection)
         report(connection)

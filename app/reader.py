@@ -10,6 +10,7 @@ import openai
 from pydantic import BaseModel, Field, ValidationError
 
 from app.article import Article, ReadError, clean_url
+from app.text import is_link
 
 MODEL = "gpt-6-luna"  # bisa diganti lewat OPENAI_MODEL di file .env
 MAX_CHARS = 30_000
@@ -92,7 +93,7 @@ def search_news(question: str) -> list[str]:
         tool_choice="required",
         max_tool_calls=MAX_SEARCHES,
     )
-    links = [clean_url(link) for link in found.tautan if link.startswith("https://")]
+    links = [clean_url(link) for link in found.tautan if link.startswith("https://") and is_link(link)]
     return list(dict.fromkeys(links))[:MAX_LINKS]
 
 

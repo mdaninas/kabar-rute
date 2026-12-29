@@ -7,7 +7,7 @@ from typing import Annotated
 from fastapi import APIRouter, Header, HTTPException, Request
 
 from app.news import routes_at
-from app.telegram import Refused, call, message, secret, token
+from app.telegram import TelegramError, call, message, secret, token
 
 MAX_STOPS = 20
 MAX_BUTTONS = 10
@@ -39,8 +39,10 @@ def receive(request: Request, update: dict,
     for params in answers:  # setelah pilihannya tersimpan
         try:
             call(**params)
-        except Refused as error:
+        except TelegramError as error:
             print(f"Peringatan: jawaban di Telegram tidak terkirim. {error}")
+            if not error.status:
+                raise HTTPException(503) from None  # nanti Telegram mengirim pesan orangnya sekali lagi
 
 
 def answer(conn, state, update: dict) -> list[dict]:

@@ -9,6 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlencode
 
+import psycopg
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -20,7 +21,7 @@ from app.history import full_history, stop_history
 from app.journey import check_journey, pick_areas, summary
 from app.network import Network
 from app.news import routes_at, summaries
-from app.pages import journey_url, render
+from app.pages import journey_url, render, render_error
 from app.places import CONTAINS, Area, load_places
 from app.prepare import update
 
@@ -33,9 +34,13 @@ MAX_RESULTS = 30
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     with open_pool() as pool:
-        app.state.pool = pool
-        with pool.connection() as conn:
-            remember(conn, app.state)
+        app.state.pool, app.state.new = pool, None
+        try:
+            with pool.connection() as conn:
+                remember(conn, app.state)
+        except psycopg.OperationalError as error:
+            # Tetap dinyalakan, supaya pengunjung mendapat penjelasan. keep_current akan mencoba lagi.
+            print(f"Peringatan: database belum bisa dihubungi. {error}")
         yield
 
 
@@ -58,7 +63,7 @@ def keep_current(request: Request) -> None:
     with state.pool.connection() as conn:
         newest = conn.execute(
             "SELECT version_id FROM feed_versions ORDER BY feed_date DESC LIMIT 1").fetchone()
-        if newest.version_id != state.new.version_id:
+        if not state.new or newest.version_id != state.new.version_id:
             remember(conn, state)
 
 
@@ -81,6 +86,12 @@ app.include_router(bot.router)
 @app.exception_handler(404)
 def not_found(request: Request, error: Exception):
     return render(request, "not_found.html", status_code=404)
+
+
+@app.exception_handler(Exception)
+def broken(request: Request, error: Exception):
+    """Masalah yang tidak terduga. Rinciannya tetap tercatat di log, tidak ditampilkan ke pengunjung."""
+    return render_error(request, 503 if isinstance(error, psycopg.OperationalError) else 500)
 
 
 @app.get("/", response_class=HTMLResponse)

@@ -154,7 +154,7 @@ def check_place(conn, result: Result, row: dict[str, str]) -> list:
     }
     result.check(len(found) == 1, f"Di data, {note.objek} memang berubah.",
                  f"{note.objek} cocok dengan {len(found)} halte yang berubah, jadi belum pasti yang mana."
-                 if found else f"Di data, tidak ada perubahan di halte {note.objek}.")
+                 if found else f"Di data, tidak ada perubahan di {note.objek}.")
     if len(found) != 1:
         return []
     row["objek_id"] = found.pop()

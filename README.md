@@ -31,7 +31,7 @@ Kabar Rute is an independent project, not an official Transjakarta app.
 | News research | OpenAI API, Beautiful Soup |
 | Alerts | Telegram Bot API |
 | Hosting | Vercel, Neon |
-| Local setup and tests | Docker Compose, pytest |
+| Local setup, tests, and linting | Docker Compose, pytest, Ruff |
 
 The pages for riders are rendered on the server and contain no JavaScript.
 
@@ -59,26 +59,37 @@ If port 8010 is already in use, replace every `8010` in `compose.yaml` and `jala
 
 AI is used to find news articles, read them, and record the route changes they report. The pages for riders work without it.
 
-1. In the project folder, create a file named `.env` that contains your OpenAI API key:
+1. In the project folder, copy `.env.example` and name the copy `.env`.
+2. Open `.env` in a text editor, and write your [OpenAI API key](https://platform.openai.com/api-keys) after `OPENAI_API_KEY=`.
+3. Start the app again with `jalankan.bat` or `docker compose up --build`.
+4. Open http://localhost:8010/berita, the news research page. [Adding evidence](#adding-evidence) explains how to use it.
 
-   ```dotenv
-   OPENAI_API_KEY=your-key
-   ```
+The `.env` file is ignored by Git. Do not share its contents with anyone.
 
-   In Notepad, choose "All files" when saving, so that the file is not named `.env.txt`.
+### Configuration
 
-2. Start the app again with `jalankan.bat` or `docker compose up --build`.
-3. Open http://localhost:8010/berita, the news research page. [Adding evidence](#adding-evidence) explains how to use it.
+All settings are environment variables, and all of them are optional.
 
-The `.env` file is ignored by Git. Do not share its contents with anyone. The default model is `gpt-6-luna`. To use another one, set `OPENAI_MODEL` in the same file.
+| Variable | Purpose | Default |
+|---|---|---|
+| `OPENAI_API_KEY` | Turns on the news research page. For the local version only | Not set |
+| `OPENAI_MODEL` | OpenAI model that finds and reads articles | `gpt-6-luna` |
+| `DATABASE_URL` | Connection string of the PostgreSQL database | `postgresql://kabar:kabar@localhost:5432/kabar_rute` |
+| `EVIDENCE_PATH` | Location of the evidence file | `data/bukti.csv` |
+| `APP_URL` | Address shown in the terminal when the local version is ready | `http://localhost:8000` |
+| `TELEGRAM_TOKEN` | Turns on [Telegram alerts](#telegram-alerts). For the online version only | Not set |
+| `VERCEL_PROJECT_PRODUCTION_URL` | Domain that the Telegram bot connects to and links to | Set by Vercel |
 
-### Running the tests
+Only the first two are read from `.env`. In the local version, `compose.yaml` sets `DATABASE_URL` and `APP_URL`. On Vercel, connecting a Neon database sets `DATABASE_URL`.
+
+### Tests and linting
 
 ```sh
 docker compose run --rm web python -m pytest
+docker compose run --rm web ruff check .
 ```
 
-The tests use their own databases and never contact OpenAI or Telegram.
+The tests use their own databases and never contact OpenAI or Telegram. [Ruff](https://docs.astral.sh/ruff/) checks the code for likely mistakes and inconsistent style. Its settings are in `ruff.toml`.
 
 ## Deployment
 
@@ -91,6 +102,7 @@ The online version differs from the local one:
 - Evidence saved locally appears online only after `data/bukti.csv` is pushed to GitHub.
 - Telegram alerts are available only online.
 - Vercel caches the pages it serves to keep the site fast. A page can therefore be up to a day out of date, and the home page up to a week.
+- Every page is sent with security headers that block scripts, content from other websites, and attempts to display the site inside another one. They are set in `vercel.json`.
 - Search engines are asked not to list the site until Transjakarta has given permission to use its data. The setting is `X-Robots-Tag` in `vercel.json`.
 
 To deploy the app to another Vercel account:
@@ -125,6 +137,7 @@ As of December 28, 2026, the app covers 10 versions of the data, from March 14 t
 
 | Stage | File | Purpose |
 |---|---|---|
+| 1 to 3 | `app/prepare.py` | Runs the first three stages when the app starts, and again when newer data is found |
 | 1 | `app/feeds.py` | Downloads the route data and looks for newer versions |
 | | `app/load.py` | Loads the data into PostgreSQL |
 | 2 | `app/compare.py` | Finds the differences between each version and the next |
@@ -146,7 +159,7 @@ As of December 28, 2026, the app covers 10 versions of the data, from March 14 t
 | | `app/bot.py` | Answers messages to the bot: finding, choosing, and removing stops |
 | | `app/alerts.py` | Sends new changes to the riders who chose the affected stops |
 
-The comments in the code are in Indonesian and refer to these stages as *Tahap*.
+Three more files are shared by several stages: `app/db.py` connects to the database, `app/pages.py` renders the HTML templates, and `app/text.py` formats dates, lists, and names. The comments in the code are in Indonesian and refer to the stages as *Tahap*.
 
 ### How the trip check chooses a route
 
@@ -162,6 +175,32 @@ The comments in the code are in Indonesian and refer to these stages as *Tahap*.
 - Otherwise, the history gives the period between the two data versions around the change, for example "Between July 28 and October 31, 2026".
 - A route can change several times, while an article covers only one event. Evidence is therefore matched only with the change closest to it in time.
 - Routes that disappeared and later came back, or the other way around, are described with the Indonesian word *sempat* ("for a while").
+
+### Project structure
+
+```text
+app/              Application code, listed above
+  templates/      HTML templates
+  static/         Stylesheet, typeface, and logo
+data/bukti.csv    Evidence for the changes
+db/schema.sql     Tables for the route data and the changes, rebuilt when this file changes
+db/inbox.sql      Tables that must be kept, such as the stops chosen by riders
+docs/             Screenshots in this README
+tests/            Tests
+compose.yaml      Local version: the app and its database
+Dockerfile        Image for the local version
+jalankan.bat      Starts the local version on Windows
+index.py          Entry point on Vercel
+vercel.json       Settings for Vercel
+```
+
+### When something goes wrong
+
+- **Route data.** New data is loaded and tried out in a single transaction. If it is incomplete, or refers to stops that it does not contain, nothing is saved and the app keeps using the previous version.
+- **Database.** If the database cannot be reached, visitors see a short explanation after about 10 seconds. The site recovers by itself when the database is back.
+- **Telegram.** If a message cannot be sent to one rider, the other riders still receive theirs. The app tries again the next day.
+- **News articles.** An article is opened only if the website allows it. Permission is checked again whenever a link redirects to another address. If it cannot be checked, the article is not opened.
+- **Evidence.** If `data/bukti.csv` contains a mistake, such as an unknown value or a date in another format, the app does not start. The message in the terminal names the line and the column.
 
 ## Adding evidence
 
@@ -184,7 +223,7 @@ Findings that pass every check wait for your approval on the same page. You can 
 
 Each route is searched only once, unless it changes again in newer data.
 
-Websites that do not allow AI to read their content are skipped. As of December 28, 2026, examples include Kompas and ANTARA. The app looks for such restrictions in `robots.txt` and in the text of the article page. The same story is usually available on another website.
+Websites that do not allow AI to read their content are skipped. As of December 28, 2026, examples include Kompas and ANTARA. The app looks for such restrictions in the website's `robots.txt` and in the text of the article page. The same story is usually available on another website.
 
 ### Editing the evidence file
 
@@ -202,11 +241,11 @@ You can also edit `data/bukti.csv` yourself. Use a text editor such as VS Code r
 | `versi_data` | Date of the first data version that contains the change, such as `2026-07-28`. If empty, the version closest to `berlaku_sejak` is used, or the newest one if that is empty too |
 | `pengganti` | Replacement route or stop, written for riders. Optional |
 | `rute_pengganti` | Codes of the replacement routes, separated by spaces. Used to check whether a replacement serves the stop |
-| `sumber_url` | Link to the article or announcement |
+| `sumber_url` | Link to the article or announcement. Required if the change is shown to riders |
 
 ## Data and credits
 
-The route data belongs to Transjakarta and is in [GTFS](https://gtfs.org) format. The app downloads it from [Mobility Database](https://mobilitydatabase.org/feeds/gtfs/mdb-1909), which keeps every version. The first ten versions are listed in `app/feeds.py`, and newer ones are found automatically. The more versions there are, the more precise the dates in the history. A new version is rejected if its content shrinks by more than a fifth, because it may be incomplete.
+The route data belongs to Transjakarta and is in [GTFS](https://gtfs.org) format. The app downloads it from [Mobility Database](https://mobilitydatabase.org/feeds/gtfs/mdb-1909), which keeps every version. The first ten versions are listed in `app/feeds.py`, and newer ones are found automatically. The more versions there are, the more precise the dates in the history. A new version is rejected if its content shrinks by more than a fifth, because it may be incomplete, or if its buses pass stops that are not in the data.
 
 Downloaded ZIP files are kept in the `data` folder and named after the date of the data, such as `2026-03-14.zip`. They are not included in this repository, because it is unclear whether they may be redistributed.
 

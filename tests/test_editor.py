@@ -5,13 +5,14 @@ OpenAI tidak benar-benar dipanggil di sini. Beritanya dikarang untuk tes, halte 
 
 import re
 from datetime import date
+from pathlib import Path
 
 import pytest
 
 from app import editor, inbox
 from app.article import Article, NotAllowed, Unreachable
 from app.checker import check_note, is_written, same_stop
-from app.evidence import evidence_path, link_evidence, read_evidence
+from app.evidence import EvidenceError, add_evidence, evidence_path, link_evidence, read_evidence
 from app.inbox import shown_to_riders
 from app.reader import Note
 
@@ -91,6 +92,28 @@ def test_rute_yang_ditutup_berlaku_untuk_semua_halte(web):
     assert "sudah tercatat" in problems(check(web, note, article))  # sudah ada di bukti.csv
 
 
+def test_kabar_tentang_halte(web):
+    article = ("Mulai 6 Mei 2026 Halte Manggarai ditutup sementara karena ada pembangunan. "
+               "Halte Setiabudi berganti nama menjadi Setiabudi Integritas mulai 21 Juni 2026.")
+    closed = a_note(jenis_objek="halte", objek="Manggarai", perubahan="ditutup", halte_disebut=[],
+                    judul="Halte Manggarai tutup sementara", berlaku_sejak="2026-05-06",
+                    kutipan="Halte Manggarai ditutup sementara karena ada pembangunan")
+    renamed = a_note(jenis_objek="halte", objek="Halte Setiabudi", tentang="nama", halte_disebut=[],
+                     judul="Halte Setiabudi berganti nama", berlaku_sejak="2026-06-21",
+                     kutipan="Halte Setiabudi berganti nama menjadi Setiabudi Integritas")
+    for note, place_id, headline in ((closed, "H00126P", "4, 4D, 6M, dan B25 tidak lewat sini lagi"),
+                                     (renamed, "H00215P", "Dulu bernama Setiabudi")):
+        result = check(web, note, article, evidence=[])
+        assert result.row["objek_id"] == place_id and shown(web, result) == {headline: 1}
+
+    # Haltenya tidak ada, yang berubah bukan tarifnya, dan ada dua halte yang namanya sama
+    for changes, reason in (({"objek": "Halte Bulan"}, "tidak ada perubahan di Halte Bulan"),
+                            ({"tentang": "tarif"}, "tidak ada perubahan di Manggarai"),
+                            ({"objek": "Keselamatan"}, "Keselamatan cocok dengan 2 halte")):
+        result = check(web, closed.model_copy(update=changes), article, evidence=[])
+        assert not result.passed and reason in problems(result)
+
+
 def test_perubahan_sebelum_data_lama_ditolak(web):
     article = "Mulai 12 Agustus 2025 rute 7Q hanya sampai Halte Cawang Cililitan."
     note = a_note(objek="7Q", tentang="nama", judul="Rute 7Q sampai Cawang Cililitan",
@@ -122,7 +145,8 @@ def test_berita_yang_waktunya_tidak_cocok_ditolak(web):
 
 
 def test_tanggal_terbit_dipakai_kalau_beritanya_tidak_bertanggal(web):
-    # Di data, JAK.07 berubah tiga kali: antara 29 Maret dan 7 Mei, 30 Juni dan 28 Juli, 28 Juli dan 31 Oktober
+    # Di data, JAK.07 berubah tiga kali: antara 29 Maret dan 7 Mei, antara 30 Juni dan 28 Juli,
+    # lalu antara 28 Juli dan 31 Oktober
     article = "Transjakarta mengubah jalur JAK.07 di sekitar IPAL Grogol supaya lebih dekat ke rumah warga."
     note = a_note(objek="JAK.07", judul="Jalur JAK.07 berubah", halte_disebut=["IPAL Grogol"],
                   kutipan="Transjakarta mengubah jalur JAK.07 di sekitar IPAL Grogol")
@@ -253,6 +277,42 @@ def test_masalah_dijelaskan_di_halaman(web, ai, error, hint):
     ai.setattr(editor, "fetch_article", broken)
     page = send(web, "", url=URL)
     assert str(error) in page and ("bisa menempel isi beritanya" in page) is hint
+
+
+@pytest.mark.parametrize("url", ["javascript:alert(1)", "https://[contoh.id"])
+def test_tautan_yang_salah_ketik_dijelaskan(web, ai, url):
+    page = send(web, "", url=url, article=ARTICLE)
+    assert "Tautannya salah ketik" in page and not note_ids(page)
+
+
+def test_kabar_tetap_di_antrean_kalau_bukti_csv_tidak_bisa_diisi(web, ai):
+    [note_id] = note_ids(send(web, "", url=URL))
+    before, really_open = evidence_path().read_text(encoding="utf-8"), Path.open
+
+    def locked(path, mode="r", *args, **options):  # sedang terbuka di Excel
+        if mode == "a":
+            raise PermissionError(13, "Permission denied")
+        return really_open(path, mode, *args, **options)
+
+    with ai.context() as patch:
+        patch.setattr(Path, "open", locked)
+        assert "Kalau sedang terbuka di Excel, tutup dulu." in send(web, "/simpan", note_id=note_id)
+    evidence_path().write_text(before.replace(",real,", ",rael,", 1), encoding="utf-8")
+    assert "Di bukti.csv baris 2" in send(web, "/simpan", note_id=note_id)
+    assert "Di bukti.csv baris 2" in web.get("/berita").text
+    evidence_path().write_text(before, encoding="utf-8")
+
+    assert "Belum ada kabar" in web.get("/halte/B06788P").text
+    assert note_ids(web.get("/berita").text) == [note_id]
+    assert "Tersimpan" in send(web, "/simpan", note_id=note_id)
+    assert len(read_evidence()) == 36
+
+
+def test_kabar_yang_tidak_bisa_dibaca_lagi_tidak_ditulis(evidence):
+    before = evidence_path().read_bytes()
+    with pytest.raises(EvidenceError, match="tidak bisa disimpan, karena judul masih kosong"):
+        add_evidence(read_evidence()[0] | {"judul": ""})
+    assert evidence_path().read_bytes() == before
 
 
 def test_situs_lain_tidak_bisa_memakai_api_key(web, ai):

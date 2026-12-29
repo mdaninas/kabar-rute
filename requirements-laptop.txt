@@ -2,8 +2,10 @@
 
 # AI membaca berita
 openai==3.76.1
+pydantic==2.14.4
 beautifulsoup4==4.15.0
 
-# untuk tes
+# untuk tes dan memeriksa kerapian kode
 pytest==9.2.0
 httpx2==2.18.2
+ruff==0.17.8

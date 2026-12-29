@@ -1,0 +1,6 @@
+# Aturan bawaan Ruff, ditambah batas panjang baris. Jalankan dengan: ruff check .
+line-length = 110
+target-version = "py313"
+
+[lint]
+extend-select = ["E501"]

@@ -4,9 +4,15 @@ Angka acuannya dihitung terpisah, langsung dari kedua ZIP dan bukti.csv, tanpa k
 Kalau ada yang tidak cocok, cari sebabnya di kode. Jangan mengubah angkanya.
 """
 
+import os
+import subprocess
+import sys
+from pathlib import Path
+
 import pytest
 
 from app.db import get_setting, set_setting
+from app.evidence import EvidenceError, evidence_path, read_evidence
 from app.prepare import create_tables
 
 
@@ -81,3 +87,50 @@ def test_antrean_kabar_tidak_hilang_kalau_skema_berubah(two_feeds):
         create_tables(two_feeds)
         assert two_feeds.execute("SELECT count(*) FROM routes").fetchone()[0] == 0  # dimuat ulang
         assert get_setting(two_feeds, "search_daily") == "ya"
+
+
+@pytest.mark.parametrize("right, wrong, problem", [
+    (",real,", ",rael,", "baris 2, isi verdict harus real, seasonal, late_data, name_only, atau data_fix"),
+    ("halte,H", "Halte,H", "baris 2, isi jenis_objek harus rute atau halte, bukan “Halte”"),
+    ("2026-05-06", "05/06/2026", "baris 2, isi berlaku_sejak harus tanggal seperti 2026-07-01"),
+    ("2026-05-06", "2026-05-32", "baris 2, isi berlaku_sejak harus tanggal seperti 2026-07-01"),
+    ("Manggarai tutup", "Manggarai, tutup", "baris 2, jumlah kolomnya tidak pas"),
+    ("H00126P", "", "baris 2, objek_id masih kosong"),
+    ("https://", "javascript:", "baris 2, sumber_url harus tautan"),
+    ("tentang", "tetnang", "tidak ada kolom tentang."),
+    ("tutup sementara", "tutup s\udce9mentara", "harus disimpan dengan encoding UTF-8"),
+])
+def test_salah_ketik_di_bukti_csv_dijelaskan(evidence, monkeypatch, tmp_path, right, wrong, problem):
+    text = evidence_path().read_text(encoding="utf-8")
+    monkeypatch.setenv("EVIDENCE_PATH", str(tmp_path / "bukti.csv"))
+    evidence_path().write_text(text.replace(right, wrong, 1), encoding="utf-8", errors="surrogateescape")
+    with pytest.raises(EvidenceError) as error:
+        read_evidence()
+    assert problem in str(error.value)
+
+
+def test_bukti_csv_dari_excel(evidence, monkeypatch, tmp_path):
+    text = evidence_path().read_text(encoding="utf-8")
+    before = read_evidence()
+    monkeypatch.setenv("EVIDENCE_PATH", str(tmp_path / "bukti.csv"))
+    evidence_path().write_text(text, encoding="utf-8-sig", newline="\r\n")
+    assert read_evidence() == before
+
+    evidence_path().write_text(text.replace(",", ";"), encoding="utf-8")
+    with pytest.raises(EvidenceError, match="pastikan pemisah kolomnya koma"):
+        read_evidence()
+
+
+def test_aplikasi_berhenti_dengan_pesan_singkat_kalau_bukti_csv_salah(evidence, tmp_path):
+    path = tmp_path / "bukti.csv"
+    path.write_text(evidence_path().read_text(encoding="utf-8").replace(",real,", ",rael,", 1))
+    done = subprocess.run([sys.executable, "-m", "app.prepare"], cwd=Path(__file__).parent.parent,
+                          env=os.environ | {"EVIDENCE_PATH": str(path)},
+                          capture_output=True, text=True, check=False)
+    assert done.returncode == 1
+    assert done.stderr.startswith("Berhenti: Di bukti.csv baris 2") and "Traceback" not in done.stderr
+
+
+def test_bukti_yang_ada_di_repo_bisa_dibaca(monkeypatch):
+    monkeypatch.delenv("EVIDENCE_PATH", raising=False)
+    assert len(read_evidence()) >= 36

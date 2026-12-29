@@ -3,6 +3,8 @@
 import json
 from datetime import date
 from functools import partial
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
 from urllib.error import HTTPError
 
 import httpx2
@@ -11,9 +13,7 @@ import pytest
 from test_editor import ARTICLE, a_note
 
 from app import article
-from app.article import (
-    Article, NotAllowed, ReadError, Unreachable, clean_url, fetch_article, may_read,
-)
+from app.article import Article, NotAllowed, ReadError, Unreachable, clean_url, fetch_article, may_read
 from app.reader import AIError, ask_ai, search_news
 
 
@@ -22,11 +22,11 @@ def internet(monkeypatch):
     """Isi internet: alamat dan halamannya, atau kode kesalahannya. Alamat lain tidak ada."""
     pages = {}
 
-    def download(url: str) -> bytes:
+    def download(url: str, *handlers) -> tuple[str, bytes]:
         page = pages.get(url, 404)
         if isinstance(page, int):
             raise HTTPError(url, page, "", {}, None)
-        return page.encode()
+        return url, page.encode()
 
     monkeypatch.setattr(article, "download", download)
     article.robots.cache_clear()
@@ -73,16 +73,22 @@ def test_halaman_yang_tidak_bisa_dibuka(internet):
     internet["https://contoh.id/1"] = 403
     with pytest.raises(Unreachable, match="kode 403"):
         fetch_article("https://contoh.id/1")
-    with pytest.raises(ReadError, match="harus diawali"):
-        fetch_article("file:///etc/passwd")
+
+
+@pytest.mark.parametrize("url", [
+    "javascript:alert(1)", "file:///etc/passwd", "contoh.id/1", "https://", "https://[contoh.id/1"])
+def test_yang_bukan_tautan_ditolak(url):
+    for step in (clean_url, fetch_article):
+        with pytest.raises(ReadError, match="salah ketik"):
+            step(url)
 
 
 @pytest.mark.parametrize("rules, allowed", [
     ("User-agent: *\nDisallow: /cari", True),
     ("User-agent: *\nDisallow: /berita", False),
     ("User-agent: ChatGPT-User\nDisallow: /", False),
-    ("# Use of any tool designed to data mine or scrape the content\n"
-     "# using automated means is prohibited without permission", False),
+    (("# Use of any tool designed to data mine or scrape the content\n"
+      "# using automated means is prohibited without permission"), False),
     ("User-agent: *\nContent-Signal: search=yes, ai-input=no\nAllow: /", False),
     ("User-agent: *\nContent-Signal: search=yes, ai-train=no\nAllow: /", True),
     (403, False),
@@ -95,6 +101,51 @@ def test_aturan_robots_txt_dipatuhi(internet, rules, allowed):
     if not allowed:
         with pytest.raises(NotAllowed):
             fetch_article("https://a.id/berita/1")
+
+
+def test_kalau_izinnya_tidak_bisa_diperiksa_beritanya_tidak_dibuka(internet):
+    internet["https://a.id/robots.txt"] = 503
+    internet["https://a.id/berita/1"] = "Rute 1N dihapus"
+    with pytest.raises(Unreachable, match="izin membacanya belum bisa diperiksa"):
+        fetch_article("https://a.id/berita/1")
+    internet["https://a.id/robots.txt"] = 404  # situsnya sudah pulih
+    assert fetch_article("https://a.id/berita/1").text == "Rute 1N dihapus"
+
+
+def test_izin_juga_diperiksa_kalau_beritanya_dialihkan():
+    """Memakai server sungguhan dengan dua nama: localhost boleh dibaca, sedangkan 127.0.0.1 tidak."""
+    opened = []
+
+    class Site(BaseHTTPRequestHandler):
+        def do_GET(self):
+            opened.append(self.headers["Host"].partition(":")[0] + self.path)
+            page = pages.get(opened[-1], "")
+            self.send_response(302 if page.startswith("http") else 200 if page else 404)
+            self.send_header("Location", page if page.startswith("http") else "")
+            self.end_headers()
+            self.wfile.write(page.encode())
+
+        def log_message(self, *args):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Site) as server:
+        allowed, forbidden = (f"http://{name}:{server.server_port}" for name in ("localhost", "127.0.0.1"))
+        pages = {
+            "localhost/pendek": f"{allowed}/berita",
+            "localhost/berita": 'Satu<a href="/berita/2"></a>',
+            "localhost/berita/2": "Dua",
+            "localhost/keluar": f"{forbidden}/berita",
+            "127.0.0.1/robots.txt": "User-agent: *\nDisallow: /berita",
+            "127.0.0.1/berita": "Rahasia",
+        }
+        Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            assert fetch_article(f"{allowed}/pendek").text == "Satu\nDua"
+            with pytest.raises(NotAllowed):
+                fetch_article(f"{allowed}/keluar")
+        finally:
+            server.shutdown()
+    assert "127.0.0.1/robots.txt" in opened and "127.0.0.1/berita" not in opened
 
 
 def test_larangan_di_halaman_beritanya_dipatuhi(internet):
@@ -147,6 +198,7 @@ def test_permintaan_membaca_berita(monkeypatch):
 
 def test_permintaan_mencari_berita(monkeypatch):
     links = ["https://a.id/1?utm_source=openai", "https://a.id/1", "tidak ada", "http://localhost/",
+             "https://[rusak",
              *(f"https://b.id/{number}" for number in range(9))]
     search = {"id": "ws_1", "type": "web_search_call", "status": "completed",
               "action": {"type": "search", "queries": ["transjakarta 11B"]}}

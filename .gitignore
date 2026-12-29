@@ -1,7 +1,21 @@
+# Kunci dan kata sandi. Yang boleh ikut ke GitHub hanya contohnya.
+.env*
+!.env.example
+*.pem
+*.key
+.vercel/
+
 # Izin menyebarkan data rute belum jelas, jadi ZIP-nya tidak ikut ke GitHub
 data/*.zip
+data/*.part
 
-.env
+# Dibuat sendiri oleh Python, editor, dan sistem operasi
 .venv/
-.pytest_cache/
+venv/
 __pycache__/
+.pytest_cache/
+.ruff_cache/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

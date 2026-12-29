@@ -11,6 +11,7 @@ DAYS = {"SH": 0b1111111, "HK": 0b0011111, "HR": 0b0111111, "HL": 0b1100000,
 DAY_NAMES = {0b0011111: "Senin sampai Jumat", 0b0111111: "Senin sampai Sabtu",
              0b1100000: "Sabtu dan Minggu", 0b1000000: "hari Minggu", 0b0010000: "hari Jumat"}
 ALL_DAY = 12 * 3600  # rute yang jalan lebih singkat dari ini diberi keterangan jam
+UNKNOWN_HOURS = [(0, 24 * 3600)]  # kalau di data tidak ada jamnya, jangan ditulis hanya jalan jam tertentu
 CHANGING = 600  # detik. Pindah bus dihitung sama repotnya dengan naik bus 10 menit lebih lama.
 MAX_RIDES = 4
 NORMAL_FARE = 3500  # rupiah
@@ -66,7 +67,8 @@ class Network:
             [version_id],
         )}
         self.trips = [
-            BusTrip(row.route_id, DAYS.get(row.service_id, 0), tuple(map(tuple, row.hours or ())),
+            BusTrip(row.route_id, DAYS.get(row.service_id, 0),
+                    tuple(map(tuple, row.hours or UNKNOWN_HOURS)),
                     tuple(zip(row.places, row.seconds, strict=True)))
             for row in conn.execute(
                 """SELECT t.route_id, t.service_id,

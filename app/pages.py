@@ -28,6 +28,12 @@ def journey_url(dari: str, ke: str, dari_id: str | None = None, ke_id: str | Non
 templates.env.globals["journey_url"] = journey_url
 
 
+def render_error(request: Request, status_code: int):
+    """Halaman maaf. Tidak memakai database atau isi memori, karena mungkin itu yang bermasalah."""
+    return templates.TemplateResponse(request, "error.html", status_code=status_code,
+                                      headers={"Cache-Control": "no-store"})
+
+
 def render(request: Request, template: str, status_code: int = 200, **context):
     state = request.app.state
     context |= {"old_date": say_date(state.old.feed_date), "new_date": say_date(state.new.feed_date),

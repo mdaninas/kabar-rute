@@ -1,7 +1,9 @@
 """Tahap 4: yang dibaca penumpang di halaman web."""
 
 import html
+import json
 import re
+from pathlib import Path
 
 import pytest
 
@@ -76,3 +78,18 @@ def test_halte_yang_tidak_ada(web):
 
 def test_isian_pengguna_tidak_dijalankan_sebagai_html(web):
     assert "<script>" not in web.get("/", params={"q": "<script>alert(1)</script>"}).text
+
+
+@pytest.mark.parametrize("address", [
+    "/", "/?q=tosari", "/halte/B05774P", "/riwayat", "/perjalanan?dari=blok m&ke=tanah abang", "/tidak-ada"])
+def test_halaman_penumpang_cocok_dengan_header_keamanannya(web, address):
+    """Skrip dan isi dari situs lain dilarang di vercel.json, jadi kalau ada, browser akan membuangnya."""
+    rules = json.loads((Path(__file__).parent.parent / "vercel.json").read_text(encoding="utf-8"))
+    [everywhere] = [rule["headers"] for rule in rules["headers"] if rule["source"] == "/(.*)"]
+    [policy] = [header["value"] for header in everywhere if header["key"] == "Content-Security-Policy"]
+    assert policy.startswith("default-src 'none'") and "script-src" not in policy
+
+    page = web.get(address).text
+    assert not re.search(r"<script|<iframe|\son\w+=|javascript:", page)
+    loaded = re.findall(r'<(?:link|img)[^>]* (?:href|src)="([^"]+)"', page)
+    assert len(loaded) >= 4 and all(url.startswith("/static/") for url in loaded)

@@ -2,12 +2,18 @@
 
 import csv
 import os
+from contextlib import contextmanager
+from datetime import date
 from pathlib import Path
 
 import psycopg
 from psycopg.rows import namedtuple_row
 from psycopg.types.json import Jsonb
 
+from app.text import is_link, say_list
+
+COLUMNS = ["jenis_objek", "objek_id", "tentang", "hanya_halte", "judul", "verdict", "berlaku_sejak",
+           "pengganti", "rute_pengganti", "sumber_url"]  # versi_data boleh tidak ada
 # Kolom "tentang" di bukti.csv menentukan jenis perubahan yang dibuktikan. Berita soal tarif
 # tidak boleh dipakai sebagai bukti bahwa rutenya pindah jalur.
 KINDS = {
@@ -15,6 +21,27 @@ KINDS = {
     "nama": ["route_renamed", "stop_renamed"],
     "tarif": ["fare_changed"],
 }
+CHOICES = {
+    "jenis_objek": ["rute", "halte"],
+    "tentang": [*KINDS],
+    "verdict": ["real", "seasonal", "late_data", "name_only", "data_fix"],
+}
+
+
+class EvidenceError(Exception):
+    """bukti.csv belum bisa dipakai. Pesannya ditulis untuk pemilik aplikasi."""
+
+
+@contextmanager
+def explained():
+    """Masalah waktu membuka filenya dijelaskan dengan kalimat biasa."""
+    try:
+        yield
+    except OSError as error:
+        raise EvidenceError(f"bukti.csv tidak bisa dibuka ({error.strerror}). "
+                            "Kalau sedang terbuka di Excel, tutup dulu.") from error
+    except UnicodeDecodeError as error:
+        raise EvidenceError("bukti.csv harus disimpan dengan encoding UTF-8.") from error
 
 
 def evidence_path() -> Path:
@@ -22,13 +49,54 @@ def evidence_path() -> Path:
     return Path(os.environ.get("EVIDENCE_PATH", default))
 
 
+@explained()
 def read_evidence() -> list[dict[str, str]]:
+    """Semua baris bukti.csv. Filenya bisa diisi dengan tangan, jadi salah ketiknya dicari dulu."""
     with evidence_path().open(encoding="utf-8-sig", newline="") as file:
-        return list(csv.DictReader(file))
+        reader = csv.DictReader(file)
+        if missing := [name for name in COLUMNS if name not in (reader.fieldnames or [])]:
+            raise EvidenceError(f"Di bukti.csv tidak ada kolom {say_list(missing)}. "
+                                "Periksa ejaannya, dan pastikan pemisah kolomnya koma.")
+        rows = []
+        for row in reader:
+            if mistake := find_mistake(row):
+                raise EvidenceError(f"Di bukti.csv baris {reader.line_num}, {mistake}.")
+            rows.append(row)
+    return rows
 
 
+def find_mistake(row: dict[str, str]) -> str | None:
+    """Salah ketik di satu baris. Tanpa ini, buktinya diam-diam menempel ke perubahan yang salah."""
+    if None in row or None in row.values():
+        return "jumlah kolomnya tidak pas. Isi yang memuat koma harus diapit tanda kutip dua"
+    for column, choices in CHOICES.items():
+        if row[column] not in choices:
+            return f"isi {column} harus {say_list(choices, 'atau')}, bukan “{row[column]}”"
+    for column in ("berlaku_sejak", "versi_data"):
+        if (day := row.get(column)) and not is_date(day):
+            return f"isi {column} harus tanggal seperti 2026-07-01, bukan “{day}”"
+    for column in ("objek_id", "judul"):
+        if not row[column]:
+            return f"{column} masih kosong"
+    for_riders = row["verdict"] in ("real", "seasonal")  # yang ini wajib punya sumber
+    if (for_riders or row["sumber_url"]) and not is_link(row["sumber_url"]):
+        return "sumber_url harus tautan yang diawali http:// atau https://"
+    return None
+
+
+def is_date(text: str) -> bool:
+    """Hanya bentuk 2026-07-01, karena 07/01/2026 bisa berarti 7 Januari atau 1 Juli."""
+    try:
+        return date.fromisoformat(text).isoformat() == text
+    except ValueError:
+        return False
+
+
+@explained()
 def add_evidence(row: dict[str, str]) -> None:
     """Tambahkan satu baris di akhir bukti.csv."""
+    if mistake := find_mistake(row):  # supaya filenya selalu bisa dibaca lagi
+        raise EvidenceError(f"Kabar ini tidak bisa disimpan, karena {mistake}.")
     path = evidence_path()
     with path.open(encoding="utf-8-sig", newline="") as file:
         columns = next(csv.reader(file))

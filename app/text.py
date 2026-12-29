@@ -1,12 +1,13 @@
-"""Mengolah dan menulis teks: nama halte, kode rute, tanggal, dan daftar."""
+"""Mengolah dan menulis teks: nama halte, kode rute, tanggal, tautan, dan daftar."""
 
 import re
 from datetime import date, datetime, timedelta, timezone
+from urllib.parse import urlsplit
 
 WIB = timezone(timedelta(hours=7))  # Jakarta tidak mengenal pergantian jam musiman
 
-MONTHS = ("Januari Februari Maret April Mei Juni Juli "
-          "Agustus September Oktober November Desember").split()
+MONTHS = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September",
+          "Oktober", "November", "Desember"]
 
 # Nama halte di data banyak disingkat, sedangkan orang bisa mengetik "jalan" atau "stasiun".
 ABBREVIATIONS = {
@@ -21,6 +22,15 @@ def normalize(text: str) -> str:
     """'Jln. Cendrawasih 2' menjadi 'jalan cendrawasih 2'."""
     words = re.findall(r"\w+", text.lower())
     return " ".join(ABBREVIATIONS.get(word, word) for word in words)
+
+
+def is_link(text: str) -> bool:
+    """Apakah ini alamat halaman web? Yang lain, seperti javascript:, tidak boleh dijadikan tautan."""
+    try:
+        parts = urlsplit(text)
+    except ValueError:  # misalnya https://[contoh.id
+        return False
+    return parts.scheme in ("http", "https") and bool(parts.hostname)
 
 
 def route_order(code: str) -> list:

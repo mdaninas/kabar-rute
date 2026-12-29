@@ -7,10 +7,12 @@ from functools import lru_cache
 from http.client import HTTPException
 from urllib.error import HTTPError
 from urllib.parse import parse_qsl, quote, urlencode, urljoin, urlsplit, urlunsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 from urllib.robotparser import RobotFileParser
 
 from bs4 import BeautifulSoup
+
+from app.text import is_link
 
 AGENT = "KabarRute/1.0"
 READERS = (AGENT, "ChatGPT-User")  # isinya dikirim ke OpenAI, jadi larangan untuk ChatGPT ikut berlaku
@@ -27,6 +29,11 @@ class ReadError(Exception):
     """Pesannya ditulis untuk ditampilkan di halaman web."""
 
     can_paste = False
+
+
+class NotALink(ReadError):
+    def __init__(self):
+        super().__init__("Tautannya salah ketik. Alamat lengkapnya harus diawali http:// atau https://.")
 
 
 class NotAllowed(ReadError):
@@ -49,22 +56,34 @@ class Article:
     updated: date | None = None
 
 
+class CheckedRedirects(HTTPRedirectHandler):
+    """Kalau beritanya dialihkan, alamat barunya juga harus boleh dibaca, karena bisa di situs lain."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not may_read(newurl):
+            fp.close()
+            raise NotAllowed
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def fetch_article(url: str) -> Article:
-    if urlsplit(url).scheme not in ("http", "https"):
-        raise ReadError("Tautannya harus diawali http:// atau https://.")
+    if not is_link(url):
+        raise NotALink
     if not may_read(url):
         raise NotAllowed
-    first = open_page(url)
+    address, first = open_page(url)
     if FORBIDDEN.search(first.get_text(" ")):
         raise NotAllowed
-    pages = [first, *map(open_page, other_pages(first, url))]
+    pages = [first, *(open_page(link)[1] for link in other_pages(first, address))]
     dates = find_date(first, "publish"), find_date(first, "modif")
     return Article("\n".join(map(page_text, pages)), *dates)
 
 
-def open_page(url: str) -> BeautifulSoup:
+def open_page(url: str) -> tuple[str, BeautifulSoup]:
+    """Alamat akhirnya, dan isi halamannya."""
     try:
-        return BeautifulSoup(download(url), "html.parser")
+        address, content = download(url, CheckedRedirects)
+        return address, BeautifulSoup(content, "html.parser")
     except HTTPError as error:
         raise Unreachable(f"Situs beritanya menolak dibuka (kode {error.code}).") from error
     except (OSError, HTTPException, ValueError) as error:
@@ -86,9 +105,9 @@ def other_pages(soup: BeautifulSoup, url: str) -> list[str]:
     return [link for link in (whole or found)[:MAX_PAGES] if may_read(link)]
 
 
-def download(url: str) -> bytes:
-    with urlopen(Request(url, headers={"User-Agent": AGENT}), timeout=20) as page:
-        return page.read(5_000_000)
+def download(url: str, *handlers) -> tuple[str, bytes]:
+    with build_opener(*handlers).open(Request(url, headers={"User-Agent": AGENT}), timeout=20) as page:
+        return page.url, page.read(5_000_000)
 
 
 def find_date(soup: BeautifulSoup, word: str) -> date | None:
@@ -119,19 +138,24 @@ def may_read(url: str) -> bool:
 def robots(url: str) -> RobotFileParser:
     rules = RobotFileParser()
     try:
-        text = download(url).decode("utf-8", "ignore")
-        rules.parse(text.splitlines())
-        rules.disallow_all = bool(FORBIDDEN.search(text))
-    except HTTPError as error:
+        _, content = download(url)
+    except (OSError, HTTPException, ValueError) as error:
+        if not isinstance(error, HTTPError) or error.code >= 500:  # belum tentu boleh dibaca
+            raise Unreachable(
+                "Situsnya tidak bisa dibuka, jadi izin membacanya belum bisa diperiksa.") from error
         rules.disallow_all = error.code in (401, 403)
         rules.allow_all = not rules.disallow_all
-    except (OSError, HTTPException, ValueError):
-        rules.allow_all = True  # situsnya sedang bermasalah, nanti ketahuan saat beritanya dibuka
+    else:
+        text = content.decode("utf-8", "ignore")
+        rules.parse(text.splitlines())
+        rules.disallow_all = bool(FORBIDDEN.search(text))
     return rules
 
 
 def clean_url(url: str) -> str:
     """Tautan tanpa penanda pelacak, supaya satu berita tidak dianggap dua."""
+    if not is_link(url):
+        raise NotALink
     parts = urlsplit(url.strip())
     path = quote(parts.path, safe="/%:@!$&'()*+,;=~")
     query = [(key, value) for key, value in parse_qsl(parts.query) if not key.startswith("utm_")]

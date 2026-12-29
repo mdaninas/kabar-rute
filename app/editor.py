@@ -14,7 +14,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from app.article import Article, ReadError, clean_url, fetch_article
 from app.db import get_setting, set_setting
-from app.evidence import add_evidence, link_evidence, read_evidence
+from app.evidence import EvidenceError, add_evidence, link_evidence, read_evidence
 from app.finder import CENTS, PER_RUN, Finder, targets
 from app.inbox import close, failed, read_news, shown_to_riders, waiting
 from app.pages import render
@@ -71,8 +71,8 @@ def page(request: Request, url: str = ""):
 @router.post("", dependencies=[Depends(from_own_page)])
 def read(request: Request, url: Annotated[str, Form()], article: Annotated[str, Form()] = ""):
     """Baca satu berita yang tautannya ditempel sendiri."""
-    url = clean_url(url)
     try:
+        url = clean_url(url)
         results = read_news(request.app.state, url,
                             Article(article) if article.strip() else fetch_article(url))
     except ReadError as error:
@@ -108,8 +108,13 @@ def save(request: Request, note_id: Annotated[int, Form()]):
         result = close(conn, note_id, "saved")
         if result is None:
             return back_to_page()
-        add_evidence(result.row)
-        link_evidence(conn, read_evidence())
+        link_evidence(conn, [*read_evidence(), result.row])
+        add_evidence(result.row)  # kalau gagal, yang di database ikut batal dan kabarnya tetap di antrean
         state.places = load_places(conn, [state.old.version_id, state.new.version_id])
         shown = shown_to_riders(conn, state, result.row)
     return show(request, saved=(result.row["judul"], shown))
+
+
+def explain(request: Request, error: EvidenceError):
+    """Yang tampil di semua alamat /berita selama bukti.csv belum beres."""
+    return render(request, "editor_evidence.html", status_code=500, error=error)

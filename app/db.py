@@ -7,8 +7,9 @@ import psycopg
 from psycopg.rows import namedtuple_row
 from psycopg_pool import ConnectionPool
 
+MAX_WAIT = 10  # detik. Database online yang sedang tidur biasanya bangun jauh lebih cepat dari ini.
 # Database online lewat PgBouncer, yang bisa menolak kueri yang disimpan di sisi server
-OPTIONS = {"prepare_threshold": None}
+OPTIONS = {"prepare_threshold": None, "connect_timeout": MAX_WAIT}
 
 
 def database_url() -> str:
@@ -26,6 +27,10 @@ def open_pool() -> ConnectionPool:
     """Koneksi yang dipakai bergantian oleh halaman web."""
     return ConnectionPool(
         database_url(), min_size=1, max_size=4, kwargs=OPTIONS | {"row_factory": namedtuple_row},
+        timeout=MAX_WAIT,
+        # Kalau databasenya mati, percobaan yang baru dimulai waktu ada pengunjung berikutnya. Tanpa ini,
+        # jeda antarpercobaannya makin panjang, jadi situsnya bisa telat pulih beberapa menit.
+        reconnect_timeout=MAX_WAIT,
         # Database online tidur kalau lama tidak dipakai, dan semua koneksinya putus
         check=ConnectionPool.check_connection,
     )
