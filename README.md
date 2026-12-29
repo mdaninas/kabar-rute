@@ -2,7 +2,7 @@
 
 Kabar Rute ("route news" in Indonesian) helps riders of Transjakarta, Jakarta's public bus network, keep up with route changes. Enter an origin and a destination to see which routes no longer serve the trip, which ones are new, and how to get there now.
 
-**Live site:** https://kabar-rute.vercel.app (in Indonesian)
+**Live site:** https://kabar-rute.nasution.online (in Indonesian)
 
 <img src="docs/cek-perjalanan.png" width="700" alt="Trip page for Blok M to Tanah Abang. It says that route 1N no longer serves the trip and shows two ways to get there now.">
 
@@ -13,7 +13,7 @@ Kabar Rute is an independent project, not an official Transjakarta app.
 ## Features
 
 - **Trip check.** Looks up a trip in the oldest and the newest route data, then shows what has changed and which buses to take now.
-- **Stop history.** If the destination is left empty, the app searches for stops by name. Each stop has a page showing which routes were removed or added and when, followed by the routes that serve it now. There is also a [history of all stops](https://kabar-rute.vercel.app/riwayat).
+- **Stop history.** If the destination is left empty, the app searches for stops by name. Each stop has a page showing which routes were removed or added and when, followed by the routes that serve it now. There is also a [history of all stops](https://kabar-rute.nasution.online/riwayat).
 - **Telegram alerts.** Riders can choose a stop and get a message when its routes change.
 - **Changes backed by evidence.** The app finds changes by comparing versions of the route data, but shows a change only when a published source confirms it. Every change links to its source.
 - **AI-assisted research.** In the local version, AI searches for and reads news about changes that have no evidence yet. Riders see its findings only after they pass automatic checks and are approved by hand.
@@ -98,6 +98,7 @@ To deploy the app to another Vercel account:
 1. Create a project from this repository, or from your fork of it, at https://vercel.com/new. The first deployment fails because there is no database yet.
 2. In the Storage menu, create a Neon database in Washington, D.C. (`iad1`) and connect it to the project. If you choose another region, change `regions` in `vercel.json` to match, so that the app runs close to its data.
 3. In the Deployments menu, open the failed deployment and select Redeploy.
+4. To use your own domain, add it in Settings, then Domains, and create the DNS record that Vercel shows. When the site opens at the new address, select Redeploy again, so that the Telegram bot uses that address too.
 
 ### Telegram alerts
 
